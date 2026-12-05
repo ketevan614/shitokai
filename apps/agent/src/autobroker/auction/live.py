@@ -205,6 +205,17 @@ class LiveAuction:
                 elif order.payment.status == "failed":
                     self._emit("payment.failed", mandate, f"{order_id}:{order.updatedAt}", orderId=order_id,
                                reason=order.payment.failureCode or "")
+                # Card rail: one hold covers one capture, so the auction opens a new hold after each
+                # payment attempt and the user has to approve it before the next bid.
+                if order.rail == "tbc" and mandate not in self._holds:
+                    try:
+                        reg = await self._session(mandate).call("get_mandate_registration", mandate)
+                    except AuctionError:
+                        reg = None
+                    if reg is not None and reg.status == "pending_hold" and reg.hold is not None:
+                        self._holds.add(mandate)
+                        self._emit("mandate.hold_required", mandate, reg.hold.tbcPayId, approvalUrl=reg.hold.approvalUrl,
+                                   amountTetri=reg.hold.amountTetri)
             if order.delivery.stage != stage or len(order.delivery.history) != steps:
                 last_step = order.delivery.history[-1].model_dump(mode="json") if order.delivery.history else {}
                 self._emit("delivery.updated", mandate, f"{order_id}:{len(order.delivery.history)}", orderId=order_id,

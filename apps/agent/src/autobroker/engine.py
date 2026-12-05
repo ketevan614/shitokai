@@ -498,6 +498,8 @@ class Engine:
             await self._order_event(event)
         elif event.type == "mandate.ready":
             self.say("ბარათზე თანხა დაბლოკილია. მანდატი აქტიურია და ფსონების დადება შემიძლია.")
+        elif event.type == "mandate.hold_required":
+            self.say(f"შემდეგი ფსონისთვის ბარათზე თანხა თავიდან უნდა დაიბლოკოს. გახსენით ბმული: {data.get('approvalUrl', '')}")
         elif event.type == "mandate.failed":
             self.say("ბარათზე თანხის დაბლოკვა ვერ მოხერხდა. სცადეთ თავიდან ან აირჩიეთ Solana.")
 
