@@ -1,4 +1,4 @@
-// TypeScript client for the Mandate Vault program (web3.js 1.x, @anchor-lang/core 1.1.2).
+// TypeScript client for the Mandate Vault program (web3.js 1.x, @anchor-lang/core 1.2.2).
 // Used by the devnet scripts and by the auction to verify payments (apps/auction/API.md, pay_order).
 //
 //   import { mandateVault, mandatePda, getLotSettled } from "@autobroker/program/client";
@@ -141,12 +141,17 @@ export interface LotSettled {
 export async function getLotSettled(connection: Connection, signature: string): Promise<LotSettled | null> {
   const info = await fetchTransaction(connection, signature);
   if (!info?.meta || info.meta.err) return null;
-  const program = mandateVault(connection);
+  return lotSettledEvents(mandateVault(connection), info.meta.logMessages ?? [])[0] ?? null;
+}
+
+/** Every LotSettled event this program emitted in a transaction's logs, in order. */
+export function lotSettledEvents(program: Program<MandateVault>, logs: string[]): LotSettled[] {
   const parser = new EventParser(program.programId, program.coder);
-  for (const event of parser.parseLogs(info.meta.logMessages ?? [])) {
-    if (event.name === "lotSettled" || event.name === "LotSettled") return event.data as unknown as LotSettled;
+  const out: LotSettled[] = [];
+  for (const event of parser.parseLogs(logs)) {
+    if (event.name === "lotSettled" || event.name === "LotSettled") out.push(event.data as unknown as LotSettled);
   }
-  return null;
+  return out;
 }
 
 export function explorerTx(signature: string, cluster = "devnet"): string {
