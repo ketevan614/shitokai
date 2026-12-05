@@ -406,37 +406,49 @@ Ketevan may add codes when the data shows a need; announce it.
 
 ### 8.1 Mandate Vault program (`program/`, Anchor)
 
+**Built:** program id `HxQ8h4dENXL4RrkFE3TnUCJLyVSnxqwZ4Hy4BTrFHPPC`, Anchor 1.1.2. The tables
+below describe what the code does; where it decided something the first draft left open, the
+row says so.
+
 **Accounts**
-- `Mandate` (PDA `["mandate", user, mandate_id]`): `user`, `agent`, `merchant`, `mint`,
-  `rail` (0 solana, 1 tbc), `total_cap`, `max_per_lot`, `spent`, `reserved`, `max_lots`,
-  `lots_won`, `expires_at`, `revoked`, `audit_root: [u8;32]`, `bump`.
-- `Vault`: token account owned by the `Mandate` PDA (solana rail only).
-- `BidAuth` (PDA `["bid", mandate, lot_id_hash]`): `lot_id_hash`, `amount`, `status`
-  (active, released, settled), `cosigned`.
+- `Mandate` (PDA `["mandate", user, mandate_id as u64 little-endian]`): `user`, `agent`,
+  `merchant`, `mint`, `mandate_id`, `rail` (0 solana, 1 tbc), `total_cap`, `max_per_lot`,
+  `spent`, `reserved`, `max_lots`, `lots_won`, `expires_at`, `revoked`, `audit_root: [u8;32]`,
+  `bump`. Amounts are test-USDC base units.
+- `Vault`: the associated token account of the `Mandate` PDA for `mint`. Created on both rails
+  (it stays empty on the tbc rail).
+- `BidAuth` (PDA `["bid", mandate, lot_id_hash]`, `lot_id_hash = sha256(lotId)`): `mandate`,
+  `lot_id_hash`, `amount`, `status` (active, released, settled), `cosigned`, and after
+  settlement `final_amount` and `payment_ref`.
 
 **Instructions**
 | Instruction | Signer(s) | What it does | Rejects when |
 |---|---|---|---|
-| `create_mandate` | user | creates Mandate; on solana rail transfers `total_cap` test USDC into Vault | cap is 0, expiry in the past |
-| `authorize_bid(lot_id_hash, amount)` | agent | creates or raises a BidAuth; `reserved += delta` | revoked, expired, `amount > max_per_lot`, `spent + reserved + delta > total_cap`, `lots_won >= max_lots`, signer is not `agent` |
+| `create_mandate(args)` | user | creates Mandate and Vault; on solana rail transfers `total_cap` test USDC into Vault | cap is 0, expiry in the past, `max_per_lot` not in 1..`total_cap`, `max_lots` 0 |
+| `authorize_bid(lot_id_hash, amount)` | agent | creates or raises a BidAuth; `reserved += delta`. A released BidAuth can be activated again | revoked, expired, `amount > max_per_lot`, `lots_won >= max_lots`, not a raise, already settled, `spent + reserved + delta > total_cap`, signer is not `agent` |
 | `authorize_bid_cosigned(...)` | agent **and** user | same, but allows `amount > max_per_lot` | still rejects over `total_cap`, expired, revoked |
-| `release_bid` | agent or merchant | BidAuth → released; `reserved -= amount` | not active |
-| `settle_lot(final_amount, payment_ref)` | agent | solana rail: transfers `final_amount` Vault → merchant token account. tbc rail: no transfer, records `payment_ref` (TBC payId hash). Both: `spent += final_amount`, `reserved -= amount`, `lots_won += 1` | `final_amount > BidAuth.amount`, wrong merchant, not active |
-| `record_refund(amount)` | merchant | solana rail: merchant transfers tokens back to Vault; `spent -= amount` | amount > spent |
+| `release_bid` | agent or merchant | BidAuth → released; `reserved -= amount` | not active, any other signer |
+| `settle_lot(final_amount, payment_ref)` | agent | solana rail: transfers `final_amount` Vault → merchant token account. tbc rail: no transfer. Both: records `payment_ref` (= sha256(orderId), API.md) and `final_amount` on the BidAuth, `spent += final_amount`, `reserved -= amount`, `lots_won += 1`, emits `LotSettled` | `final_amount > BidAuth.amount`, wrong merchant, not active, expired, `lots_won >= max_lots`. **Not** blocked by revoke: a lot authorized before the revoke can still be paid |
+| `record_refund(amount)` | merchant | solana rail: merchant transfers tokens back to Vault. Both rails: `spent -= amount` (tbc rail: undoes a declined capture) | amount > spent |
 | `set_audit_root(root)` | agent | stores latest audit-log hash | signer is not `agent` |
-| `revoke` | user | `revoked = true` (kill switch) | — |
-| `withdraw` | user | returns remaining Vault tokens to user | not revoked and not expired, or `reserved > 0` before expiry |
+| `revoke` | user | `revoked = true` (kill switch: no new or raised authorizations) | signer is not `user` |
+| `withdraw` | user | returns remaining Vault tokens to user | before expiry: not revoked, or `reserved > 0`. After expiry: always allowed |
 
-Emit an event from every instruction. Use named custom errors (`OverPerLot`, `OverTotalCap`,
-`Expired`, `Revoked`, `WrongAgent`, `TooManyLots`, `OverAuthorized`) because the UI and the
-video show them.
+Every instruction emits an event. Errors are named; codes are 6000 + position and must keep
+their order: `OverPerLot` 6000, `OverTotalCap` 6001, `Expired` 6002, `Revoked` 6003,
+`WrongAgent` 6004, `TooManyLots` 6005, `OverAuthorized` 6006, then `ZeroCap`, `ExpiryInPast`,
+`InvalidLimits`, `ZeroAmount`, `NotARaise`, `BidNotActive`, `WrongMandate`, `WrongMerchant`,
+`WrongMint`, `WrongUser`, `Unauthorized`, `RefundTooLarge`, `StillActive`,
+`ReservedOutstanding`, `MathOverflow` (6007–6021).
 
 **Key point:** the agent key can never move funds anywhere except the mandate's `merchant`,
 and never more than the user signed. The user key never leaves the wallet.
 
-**Tests (Anchor, TypeScript)** must cover: happy path; over per-lot; over total cap across two
-lots; expired; revoked; wrong signer; cosigned over per-lot; settle above authorization;
-refund; withdraw.
+**Tests (Rust, LiteSVM; `anchor test` from `program/`, no validator)** must cover: happy path;
+over per-lot; over total cap across two lots; expired; revoked; wrong signer; cosigned over
+per-lot; settle above authorization; refund; withdraw. They also cover the tbc rail, raise and
+release, max lots, bad create limits and the audit root. A TypeScript devnet script runs the
+real flow and produces the Explorer links.
 
 **Setup script** `program/scripts/setup-devnet.ts`: creates the test-USDC mint, user / agent /
 merchant keypairs, airdrops SOL, mints test USDC to the user, prints env values.
