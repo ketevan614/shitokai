@@ -84,6 +84,12 @@ rt: Runtime
 async def _ticker() -> None:
     while True:
         await asyncio.sleep(TICK_SECONDS)
+        poll = getattr(rt.auction, "poll_once", None)
+        if poll:  # real auction: read bid and order changes, the stand-in for webhooks
+            try:
+                await poll()
+            except Exception:
+                log.exception("auction poll failed")
         for agent in list(rt.agents.values()):
             try:
                 await agent.e.tick()
@@ -133,7 +139,8 @@ async def _api_error(_: Request, e: ApiError):
 
 @app.exception_handler(AuctionError)
 async def _auction_error(_: Request, e: AuctionError):
-    return JSONResponse({"error": {"code": e.code, "message": e.message or e.code}}, status_code=400)
+    message = "აუქციონის სერვერი არ პასუხობს. სცადეთ ხელახლა ცოტა ხანში." if e.code == "AUCTION_UNAVAILABLE" else (e.message or e.code)
+    return JSONResponse({"error": {"code": e.code, "message": message}}, status_code=400)
 
 
 CHAIN_MESSAGES_KA = {

@@ -31,6 +31,9 @@ from .base import (
     sanitize_lot,
     sanitize_payload,
 )
+from pathlib import Path
+
+from .live import LiveAuction
 from .mock import MockAuction
 from .signing import (
     AgentAuth,
@@ -53,14 +56,14 @@ __all__ = [
 ]
 
 _mock: MockAuction | None = None
+_live: "LiveAuction | None" = None
 
 
 def get_auction(chain: Any) -> AuctionClient:
     """The process-wide auction client for AUCTION_MODE.
 
-    mock -> one cached MockAuction(chain); set its `mandate` attribute before mandate-scoped
-    calls. mcp -> an error: the real client owns a network session per mandate and must be
-    opened by the caller with `async with McpAuction(...)`.
+    mock -> one cached MockAuction(chain). mcp -> one cached LiveAuction, which keeps a real
+    session per mandate. Either way: set the `mandate` attribute before mandate-scoped calls.
     """
     global _mock
     mode = settings().auction_mode
@@ -69,10 +72,16 @@ def get_auction(chain: Any) -> AuctionClient:
             _mock = MockAuction(chain)
         return _mock
     if mode == "mcp":
-        raise RuntimeError(
-            "AUCTION_MODE=mcp: get_auction() cannot return a client. Open one session per mandate "
-            "with `async with McpAuction(settings().auction_mcp_url, key, mandate) as auction:`."
-        )
+        global _live
+        if _live is None:
+            path = Path(settings().agent_keypair_path)
+            if not path.is_absolute():  # the setting is written relative to the repository root
+                path = Path(__file__).resolve().parents[5] / path
+            from .mcp_client import McpAuction  # lazy: mock mode never loads the MCP SDK
+
+            key, url = load_keypair(path), settings().auction_mcp_url
+            _live = LiveAuction(lambda mandate: McpAuction(url, key, mandate))
+        return _live
     raise RuntimeError(f"unknown AUCTION_MODE {mode!r} (expected 'mock' or 'mcp')")
 
 

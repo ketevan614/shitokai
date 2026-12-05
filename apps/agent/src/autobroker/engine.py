@@ -9,6 +9,7 @@ Bid path (apps/auction/API.md flow B), the only way a bid leaves this service:
 from __future__ import annotations
 
 import asyncio
+import os
 import json
 import time
 import uuid
@@ -168,7 +169,7 @@ class Engine:
                    rail=rail, allowedFuel=allowed_fuel, minYear=min_year)
         self.mandate_address = m.address
         self._bind()
-        reg = await self.auction.register_mandate(m.address, "http://localhost:4100/api/webhooks/auction", rail)
+        reg = await self.auction.register_mandate(m.address, os.getenv("AGENT_WEBHOOK_URL", "http://localhost:4100/api/webhooks/auction"), rail)
         self.log("user", "mandate.created", {"mandate": m.model_dump(mode="json"), "registration": reg.status})
         if reg.hold is not None:
             approve = getattr(self.auction, "approve_hold", None)
@@ -461,10 +462,17 @@ class Engine:
     # ------------------------------------------------------------------ auction events
     async def handle_event(self, event: AuctionEvent) -> None:
         """Events are hints (API.md section 6): de-duplicated, then state is re-read."""
-        if event.id in self._seen_events:
+        data, lot_id = event.data, event.data.get("lotId")
+        # The same fact can arrive twice with different ids (a webhook and the polling fallback):
+        # an outcome of one bid, a payment result or a refund is handled once.
+        fact = {"bid.outbid": "bidId", "lot.won": "bidId", "lot.lost": "bidId", "payment.succeeded": "orderId",
+                "refund.completed": "refundId"}.get(event.type)
+        fact_key = f"{event.type}:{data[fact]}" if fact and data.get(fact) else None
+        if event.id in self._seen_events or (fact_key and fact_key in self._seen_events):
             return
         self._seen_events.add(event.id)
-        data, lot_id = event.data, event.data.get("lotId")
+        if fact_key:
+            self._seen_events.add(fact_key)
         t = self.tracked.get(lot_id) if lot_id else None
         self.log("auction", event.type, data)
         if event.type == "bid.outbid" and t:
