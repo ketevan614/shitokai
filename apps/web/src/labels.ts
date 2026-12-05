@@ -112,3 +112,32 @@ export function noteLabel(n: string): string {
   if (code === "UNPRICEABLE_DAMAGE") return `დაზიანების ფასი ვერ დაითვალა: ${label(arg)}`;
   return label(n);
 }
+
+/** What the agent is doing right now, shown under the typing dots. */
+const TOOL_ACTIVITY: Record<string, string> = {
+  set_intent: "ვაზუსტებ, რას ეძებთ",
+  find_opportunities: "ვეძებ და ვაფასებ ლოტებს",
+  assess_lot: "ვითვლი ლოტის სრულ ღირებულებას",
+  start_bidding: "ვიწყებ ფსონებს",
+  place_bid: "ვდებ ფსონს",
+  stop_bidding: "ვაჩერებ ფსონებს",
+  kb_search: "ვეძებ ფასებს ცოდნის ბაზაში",
+  customs_quote: "ვითვლი განბაჟებას",
+  list_personalities: "ვკითხულობ ფსონის სტილებს",
+  use_personality: "ვცვლი ფსონის სტილს",
+  request_refund: "ვითხოვ თანხის დაბრუნებას",
+  repair_plan: "ვადგენ რემონტის გეგმას",
+  retry_payment: "ვიმეორებ გადახდას",
+  open_dispute: "ვხსნი დავას",
+  get_status: "ვამოწმებ მდგომარეობას",
+  search_lots: "ვეძებ ლოტებს აუქციონზე",
+  get_lot: "ვკითხულობ ლოტის მონაცემებს",
+  get_lot_history: "ვნახულობ გასული აუქციონების ფასებს",
+  quote_fees: "ვითვლი აუქციონის საკომისიოს",
+  list_bids: "ვამოწმებ ჩემს ფსონებს",
+  get_order: "ვამოწმებ შეკვეთას",
+};
+
+export function toolActivity(name: string): string {
+  return TOOL_ACTIVITY[name] ?? "ვმუშაობ მონაცემებზე";
+}

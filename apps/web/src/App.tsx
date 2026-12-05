@@ -5,6 +5,7 @@ import { Chat, type ActivityLine } from "./components/Chat";
 import { MandatePanel, PersonalityPanel } from "./components/Left";
 import { RightTabs } from "./components/Right";
 import { DemoDrawer, TopBar } from "./components/TopBar";
+import { toolActivity } from "./labels";
 
 const SESSION_KEY = "autobroker.sessionId";
 const DOWN_MSG = "აგენტის სერვისი მიუწვდომელია (პორტი 4100)";
@@ -112,7 +113,7 @@ export default function App() {
       if (ev.type === "tool") {
         const name = ev.data?.name ?? ev.data?.tool ?? "";
         const id = ++actId.current;
-        setActivity((a) => [...a.slice(-2), { id, text: `ინსტრუმენტი: ${name}` }]);
+        setActivity((a) => [...a.slice(-2), { id, text: toolActivity(name) }]);
         setTimeout(() => setActivity((a) => a.filter((x) => x.id !== id)), 15000);
       } else if (ev.type === "message" && typeof ev.data?.text === "string") {
         setExtras((x) => [...x, { role: "assistant", text: ev.data.text, at: ev.at }]);
