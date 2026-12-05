@@ -38,7 +38,7 @@ A chat turn on the chat model costs about $0.05; the photo and screening calls a
 |---|---|
 | Cost engine, ranking, bidding logic, policy check, audit log, firewall | real code, tested |
 | Chat agent on Claude | real |
-| Knowledge base data | **mock seed** by default (`kb/fixtures/kb.json`, hand-made, labelled). The Postgres search code is written but has not run against Ketevan's database yet |
+| Knowledge base data | **live** when `DATABASE_URL` points at the team's hosted Postgres (Supabase): resale listings (myauto.ge) and part prices (myparts.ge), about 9,900 and 13,300 rows. Labour, customs, shipping and auction-fee tables are empty there, so those four come from the hand-made seed (`kb/fixtures/kb.json`) and are marked `MOCK_DATA` on every cost line. `kb_doc` is empty too, so free-text search uses trigram matching on part titles, without embeddings |
 | Customs rules | excise rates, hybrid rule and age counting are from the law text (matsne.gov.ge, document 6826443, in force 2 April 2026). The import-duty formula and the fixed fees come from broker calculators and are not verified against rs.ge |
 | Auction | **mock** (`auction/mock.py`) following `apps/auction/API.md`. The signed MCP client (`auction/mcp_client.py`) is written and has never connected to the real server; the API process does not start in `mcp` mode yet |
 | Solana | **mock** (`chain.py::MockChain`, same rules as the program). `SolanaChain` is a placeholder until the Anchor IDL and program id exist |
@@ -125,8 +125,9 @@ uv run pytest tests/test_assess.py tests/test_kb.py tests/test_auction.py tests/
 
 ## Known limits
 
-- All default data is a hand-made seed; do not quote its prices as market figures.
-- Real auction, Solana and Postgres paths are written against the contracts but untested end to end.
+- Resale and part prices are live scraped data; labour, shipping, auction fees and customs rules are a hand-made seed (customs excise from the law text). With `KB_MODE=mock` everything is the seed.
+- The mock auction's starting bids and rival limits are invented.
+- Real auction and Solana paths are written against the contracts but untested end to end.
 - The mock auction is one shared instance: two browser sessions bid in the same auction.
 - Photo assessment has run live on one pair of photos only (LOT-0001 carries two public-domain, CC0, rear-end
   collision photos from Wikimedia Commons as stand-ins; they are not photos of that car). The other mock lots have

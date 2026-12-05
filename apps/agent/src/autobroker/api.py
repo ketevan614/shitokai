@@ -87,11 +87,26 @@ async def _ticker() -> None:
                 log.exception("tick failed")
 
 
+def _warm_kb() -> None:
+    """Read the reference tables once in the background, so the user's first search does not wait
+    for a dozen round trips to a hosted database."""
+    try:
+        rows = rt.kb.rows
+        rows.customs_rules(); rows.shipping_rows(); rows.fee_rules(); rows.latest_fx()
+        for m in rows.models():
+            rows.resale_rows(m["id"])
+            rows.part_rows(m["id"], "hood")
+        log.info("knowledge base warmed (%s)", rt.kb.backend)
+    except Exception:
+        log.exception("knowledge base warm-up failed; queries will load on demand")
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     global rt
     rt = Runtime()
     task = asyncio.create_task(_ticker())
+    warm = asyncio.create_task(asyncio.to_thread(_warm_kb))  # kept referenced until it finishes
     yield
     task.cancel()
     with suppress(asyncio.CancelledError):

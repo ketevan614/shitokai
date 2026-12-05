@@ -19,13 +19,14 @@
   "currentBidUsd": 420000,
   "minIncrementUsd": 2500,
   "endsInSeconds": 150,
-  "rivalCeilingUsd": 820000,
+  "rivalCeilingUsd": 520000,
   "rivalReactionSeconds": 5,
   "finalPricesUsd": [
-   790000,
-   845000,
-   750000,
-   900000
+   467500,
+   497500,
+   520000,
+   545000,
+   570000
   ]
  },
  {
@@ -70,13 +71,14 @@
   "currentBidUsd": 520000,
   "minIncrementUsd": 2500,
   "endsInSeconds": 210,
-  "rivalCeilingUsd": 900000,
+  "rivalCeilingUsd": 640000,
   "rivalReactionSeconds": 4,
   "finalPricesUsd": [
-   880000,
-   940000,
-   850000,
-   1000000
+   575000,
+   612500,
+   640000,
+   670000,
+   702500
   ]
  },
  {
@@ -121,13 +123,14 @@
   "currentBidUsd": 360000,
   "minIncrementUsd": 2500,
   "endsInSeconds": 135,
-  "rivalCeilingUsd": 580000,
+  "rivalCeilingUsd": 440000,
   "rivalReactionSeconds": 6,
   "finalPricesUsd": [
-   560000,
-   615000,
-   540000,
-   650000
+   395000,
+   420000,
+   440000,
+   460000,
+   482500
   ]
  },
  {
@@ -172,13 +175,14 @@
   "currentBidUsd": 400000,
   "minIncrementUsd": 2500,
   "endsInSeconds": 270,
-  "rivalCeilingUsd": 820000,
+  "rivalCeilingUsd": 610000,
   "rivalReactionSeconds": 6,
   "finalPricesUsd": [
-   790000,
-   840000,
-   760000,
-   880000
+   547500,
+   585000,
+   610000,
+   640000,
+   670000
   ]
  },
  {
@@ -223,13 +227,14 @@
   "currentBidUsd": 650000,
   "minIncrementUsd": 5000,
   "endsInSeconds": 300,
-  "rivalCeilingUsd": 950000,
+  "rivalCeilingUsd": 760000,
   "rivalReactionSeconds": 4,
   "finalPricesUsd": [
-   900000,
-   970000,
-   850000,
-   1030000
+   682500,
+   727500,
+   760000,
+   797500,
+   835000
   ]
  },
  {
@@ -249,13 +254,14 @@
   "currentBidUsd": 380000,
   "minIncrementUsd": 2500,
   "endsInSeconds": 225,
-  "rivalCeilingUsd": 540000,
+  "rivalCeilingUsd": 445000,
   "rivalReactionSeconds": 5,
   "finalPricesUsd": [
-   520000,
-   560000,
-   500000,
-   590000
+   400000,
+   425000,
+   445000,
+   465000,
+   487500
   ]
  },
  {

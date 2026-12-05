@@ -118,8 +118,20 @@ UNCOVERED_NOTE_KA = " სავარაუდოდ დაზიანებუ
 _damage_cache: dict[str, DamageAssessment] = {}
 
 
+COSMETIC_DAMAGE = {"minor_dents", "hail", "vandalism"}
+RISK_DAMAGE = {"flood", "fire", "mechanical", "rollover"}
+
+
 def _listed_codes(lot: Lot, fw: FirewallReport) -> list[str]:
-    return [c for c in (lot.damagePrimary, lot.damageSecondary, *fw.extraDamageCodes) if c]
+    listed = [c for c in (lot.damagePrimary, lot.damageSecondary) if c]
+    # Seller text usually re-describes the listed damage ("dents on the left door"). Counting that as
+    # a second collision area would price the same dent twice, so text adds only what the codes
+    # cannot express: damage types that change the risk (flood, fire, mechanical, rollover), or a
+    # further collision area when the listing itself already is a collision.
+    cosmetic_only = all(c in COSMETIC_DAMAGE for c in listed)
+    extra = [c for c in fw.extraDamageCodes
+             if c not in listed and (c in RISK_DAMAGE or (not cosmetic_only and c not in COSMETIC_DAMAGE))]
+    return listed + extra
 
 
 def damage_from_codes(lot: Lot, fw: FirewallReport) -> DamageAssessment:
