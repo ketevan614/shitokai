@@ -12,6 +12,9 @@
     "db:reset": "docker compose down -v && docker compose up -d postgres",
     "build": "pnpm -r build",
     "test": "pnpm -r test",
-    "kb:migrate": "pnpm --filter @autobroker/kb migrate"
+    "kb:migrate": "cd apps/scraper && .venv/bin/python -m scraper.migrate",
+    "scraper:setup": "cd apps/scraper && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt",
+    "kb:load-myauto": "cd apps/scraper && .venv/bin/python -m scraper.load_myauto",
+    "kb:load-myparts": "cd apps/scraper && .venv/bin/python -m scraper.load_myparts"
   }
 }

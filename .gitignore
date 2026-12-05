@@ -23,6 +23,11 @@ data/raw/
 # browser profile used by the scraper
 apps/scraper/.profile/
 
+# Python
+.venv/
+__pycache__/
+*.pyc
+
 # logs, editors, OS
 *.log
 .vscode/

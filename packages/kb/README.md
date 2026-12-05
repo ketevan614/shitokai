@@ -5,11 +5,18 @@ Schema: [`schema.sql`](./schema.sql). Owner of schema and data: Ketevan. Owner o
 
 ## Run it
 
+Needs Docker, Node 20+ with pnpm, and Python 3.12+. The schema is plain SQL; the scripts that create and fill
+the tables are Python and live in `apps/scraper/`.
+
 ```bash
-pnpm install
-pnpm db:up          # Postgres on localhost:5432 (user, password, database: autobroker)
-pnpm kb:migrate     # creates all tables; safe to run again
+pnpm db:up            # Postgres on localhost:5432 (user, password, database: autobroker)
+pnpm scraper:setup    # one time: Python virtual environment in apps/scraper/.venv
+pnpm kb:migrate       # creates all tables; safe to run again
+pnpm kb:load-myauto   # loads the newest data/raw/myauto snapshot into resale_listing
+pnpm kb:load-myparts  # loads the newest data/raw/myparts snapshot into part_price
 ```
+
+Raw snapshots are not in git. To get data without scraping, ask Ketevan for a database dump.
 
 ## The idea in one paragraph
 
@@ -113,4 +120,6 @@ limit 10;
 
 ## Current state
 
-Tables exist and are empty. No rows in `kb_doc`, no embeddings yet. The scraper and the embedding job are in progress.
+Real data is loaded for cars (`resale_listing`, from myauto.ge) and parts (`part_price`, from myparts.ge) across
+the 20 target models; see `data/SOURCES.md` for counts and gaps. Labour, customs, shipping and auction fee tables
+are still empty. No rows in `kb_doc` and no embeddings yet.

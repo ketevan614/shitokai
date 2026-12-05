@@ -11,7 +11,7 @@ A Georgian-speaking agent that buys cars at auction for a user, inside a spendin
 | `program/` | Solana mandate program (Anchor) | Akaki |
 | `apps/auction/` | Sandbox auction site, REST, MCP, webhooks | Akaki |
 | `packages/payments/` | TBC client + mock | Akaki |
-| `apps/scraper/` | Scrapers and extractors | Ketevan |
+| `apps/scraper/` | Scrapers and knowledge-base loaders (Python) | Ketevan |
 | `packages/kb/` | Knowledge base: schema + ingest (Ketevan), search (Luka) | Ketevan, Luka |
 | `data/` | Seed CSVs (committed), raw snapshots (ignored) | Ketevan |
 | `apps/agent/` | Agent service | Luka |
@@ -21,7 +21,7 @@ A Georgian-speaking agent that buys cars at auction for a user, inside a spendin
 
 ## Setup
 
-Needs Node 20+, pnpm and Docker.
+Needs Node 20+, pnpm and Docker. The scraper and knowledge-base loaders (`apps/scraper/`) are Python 3.12+; see `packages/kb/README.md`.
 
 ```bash
 cp .env.example .env      # fill in your own values
