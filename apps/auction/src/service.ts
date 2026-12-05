@@ -9,7 +9,7 @@ import { randomBytes } from "node:crypto";
 import {
   FUELS, fxRate, isDamageCode, lotIdHashHex, paymentRefHex, usdCentsToTetri,
   type Bid, type ClaimReason, type DamageCode, type DeliveryEvent, type DeliveryStage, type Evidence, type FeeQuote,
-  type Invoice, type Lot, type LotDetail, type LotPublic, type LotsPage, type Order, type Refund, type Registration,
+  type Invoice, type Lot, type LotDetail, type LotPublic, type LotsPage, type Order, type Refund, type Registration, type Dispute,
   type SellerDescription, type WebhookEvent,
 } from "@autobroker/shared";
 import { CardRailError, type CardRail, type CardStatus } from "@autobroker/payments";
@@ -98,6 +98,15 @@ export interface Claim {
   note?: string;
 }
 
+/** GET /api/admin/disputes: a dispute with its order and the agent's evidence. */
+export interface DisputeReview {
+  orderId: string;
+  mandate: string;
+  dispute: Dispute;
+  evidence: Evidence[];
+  note?: string;
+}
+
 /** GET /api/admin/refunds: a refund with its order and the agent's evidence. */
 export interface RefundReview {
   orderId: string;
@@ -153,6 +162,7 @@ export class AuctionService {
   private reversing = new Set<string>();          // orderIds whose declined capture is being undone on chain
   private refundIndex = new Map<string, { orderId: string; claim: Claim }>(); // refundId -> its order
   private completing = new Set<string>();         // refundIds whose money is being returned
+  private disputeIndex = new Map<string, { orderId: string; claim: Claim }>(); // disputeId -> its order
   private lastHoldPoll = 0;
   private pending = new Set<Promise<void>>();
   private listeners: ((r: EventRecord) => void)[] = [];
@@ -191,6 +201,7 @@ export class AuctionService {
     this.reversing.clear();
     this.refundIndex.clear();
     this.completing.clear();
+    this.disputeIndex.clear();
     this.lastHoldPoll = 0;
     this.seq = 0;
     const now = this.clock();
@@ -1182,6 +1193,46 @@ export class AuctionService {
     } finally {
       this.completing.delete(refund.refundId);
     }
+  }
+
+  // ------------------------------------------------------------------ disputes
+
+  /** POST /orders/:orderId/dispute: a file for human review on any of the user's orders. No money moves. */
+  openDispute(m: MandateInfo, orderId: unknown, input: unknown): Dispute {
+    const claim = this.claim(body(input));
+    this.advance();
+    const { order } = this.orderFor(m, orderId);
+    const now = iso(this.clock());
+    const dispute: Dispute = { disputeId: this.id("DSP"), reason: claim.reason, status: "open", createdAt: now };
+    order.disputes.push(dispute);
+    order.updatedAt = now;
+    this.disputeIndex.set(dispute.disputeId, { orderId: order.orderId, claim });
+    return clone(dispute);
+  }
+
+  /** POST /api/admin/disputes/:disputeId/resolve: a person has handled it. No event; get_order shows it. */
+  resolveDispute(disputeId: unknown): Dispute {
+    const entry = typeof disputeId === "string" ? this.disputeIndex.get(disputeId) : undefined;
+    if (!entry) throw invalid(["disputeId"], `no dispute ${String(disputeId)}`);
+    const { order } = this.orders.get(entry.orderId)!;
+    const dispute = order.disputes.find((d) => d.disputeId === disputeId)!;
+    if (dispute.status === "open") {
+      dispute.status = "resolved";
+      order.updatedAt = iso(this.clock());
+    }
+    return clone(dispute);
+  }
+
+  /** GET /api/admin/disputes: every dispute, newest first, with the agent's evidence. */
+  listDisputes(): DisputeReview[] {
+    const out: DisputeReview[] = [];
+    for (const [disputeId, { orderId, claim }] of this.disputeIndex) {
+      const { order } = this.orders.get(orderId)!;
+      const dispute = order.disputes.find((d) => d.disputeId === disputeId)!;
+      const { evidence, note } = clone(claim);
+      out.push({ orderId, mandate: order.mandate, dispute: clone(dispute), evidence, ...(note !== undefined ? { note } : {}) });
+    }
+    return out.reverse();
   }
 
   /** reason, evidence (at most 20) and note of a refund or dispute request (API.md §3). */

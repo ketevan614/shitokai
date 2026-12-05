@@ -50,6 +50,8 @@ const evidence: Schema = {
 const claimReason: Schema = { type: "string", enum: ["WORSE_THAN_DESCRIBED", "NOT_DELIVERED", "OTHER"] };
 
 const OUTPUT: Record<string, Schema> = {
+  dispute: obj({ disputeId: str, reason: str, status: { enum: ["open", "resolved"] }, createdAt: str },
+    ["disputeId", "reason", "status", "createdAt"]),
   refund: obj({
     refundId: str, amountUsd: int, reason: str, status: { enum: ["under_review", "approved", "completed", "rejected"] },
     txSig: str, tbcPayId: str, createdAt: str, completedAt: str,
@@ -196,6 +198,13 @@ export const TOOLS: Tool[] = [
     outputSchema: output(OUTPUT.refund),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   },
+  {
+    name: "open_dispute",
+    description: "Opens a dispute file for human review. No money moves. Use it when a refund is rejected or the case needs a person.",
+    inputSchema: input({ orderId, reason: claimReason, evidence, note: { type: "string", maxLength: 500 } }, ["orderId", "reason", "evidence"]),
+    outputSchema: output(OUTPUT.dispute),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+  },
 ];
 
 const FRESH_TOOLS = new Set(["place_bid", "pay_order"]); // read the mandate from chain, not the 5 s cache
@@ -225,6 +234,10 @@ async function runTool(service: AuctionService, v: Verified, name: string, a: Re
     case "request_refund": {
       const { orderId: id, ...rest } = a;
       return service.requestRefund(needMandate(v), id, rest);
+    }
+    case "open_dispute": {
+      const { orderId: id, ...rest } = a;
+      return service.openDispute(needMandate(v), id, rest);
     }
     default: throw new McpError(ErrorCode.InvalidParams, `unknown tool: ${name}`);
   }

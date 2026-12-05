@@ -5,7 +5,7 @@
 `pnpm --filter @autobroker/auction start` (devnet) or with `AUCTION_CHAIN_MODE=mock` (section 9).
 Webhooks are sent when `AUCTION_WEBHOOK_SECRET` is set. The card rail uses the TBC **mock**
 (`TBC_MODE=mock`); TBC's real sandbox is not connected. Delivery is moved by the admin
-endpoints (section 9). Refunds are live. Not built yet: disputes (`open_dispute`).
+endpoints (section 9). Refunds and disputes are live.
 Where this file and PROJECT_BRIEF §6.6 differ, this file wins. Section 0 lists the differences.
 
 ---
@@ -535,7 +535,9 @@ Errors: `ORDER_NOT_PAID`, `REFUND_ALREADY_OPEN`, `VALIDATION_FAILED`.
 Body: `{ "reason": ClaimReason, "evidence": Evidence[], "note"?: string }`
 
 **201** `Dispute` (`open`). A dispute is a file for human review; no money moves. Its status
-shows in `get_order`.
+shows in `get_order`. Any order of the same user and agent, in any status; several may be open.
+`reason`, `evidence` and `note` follow the refund rules. No webhook: the admin resolves it
+(section 9) and `get_order` shows `resolved`.
 
 ### POST `/tbc/callback`
 For TBC only. Body `{ "PaymentId": string }`. The auction ignores the rest of the body,
@@ -774,6 +776,8 @@ run with the real agent key. The differences:
 | POST | `/api/admin/orders/:orderId/damage` `{newDamage[], photos?}` | "arrived worse than described": the order goes to `delivered` with a `conditionReport` |
 | POST | `/api/admin/tbc/decline-next` `{kind?: "hold" \| "capture" \| "any"}` | the next TBC hold approval or capture is declined (mock TBC, one shot; default `any`) |
 | GET | `/api/admin/refunds` | every refund, newest first, with its order, the agent's evidence and note |
+| GET | `/api/admin/disputes` | every dispute, newest first, with its order, the agent's evidence and note |
+| POST | `/api/admin/disputes/:disputeId/resolve` | marks a dispute `resolved` |
 | POST | `/api/admin/refunds/:refundId/approve` and `/reject` | decides a refund under review. `approve` again on an `approved` refund retries paying it back after a failure |
 | GET | `/api/admin/events?limit=` | the last events sent to agents, newest first (for testing) |
 

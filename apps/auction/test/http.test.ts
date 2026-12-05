@@ -155,3 +155,17 @@ test("admin endpoints need X-Admin-Token and are not signed", async () => {
   const unknown = await call("GET", "/api/nothing-here");
   assert.equal(unknown.status, 404);
 });
+
+test("refund and dispute routes are signed and reach the service", async () => {
+  const claim = { reason: "OTHER", evidence: [{ kind: "note", value: "test" }] };
+  const unsigned = await fetch(`${base}/api/orders/ORD-nope/dispute`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(claim),
+  });
+  assert.equal(unsigned.status, 401);
+  for (const path of ["/api/orders/ORD-nope/refund", "/api/orders/ORD-nope/dispute"]) {
+    const r = await call("POST", path, { body: claim, mandate: A });
+    assert.deepEqual([r.status, r.json.error.code], [404, "ORDER_NOT_FOUND"], path);
+  }
+  const bad = await call("POST", "/api/orders/ORD-nope/refund", { body: { reason: "NOPE" }, mandate: A });
+  assert.deepEqual([bad.status, bad.json.error.details.fields], [400, ["reason", "evidence"]]);
+});

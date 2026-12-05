@@ -119,6 +119,12 @@ export function createApp(opts: AppOptions): express.Express {
   admin.post("/refunds/:refundId/reject", (req, res) => {
     res.json(service.rejectRefund(req.params.refundId));
   });
+  admin.get("/disputes", (_req, res) => {
+    res.json({ disputes: service.listDisputes() });
+  });
+  admin.post("/disputes/:disputeId/resolve", (req, res) => {
+    res.json(service.resolveDispute(req.params.disputeId));
+  });
   admin.post("/tbc/decline-next", (req, res) => {
     const rail = service.cardRail;
     if (!(rail instanceof TbcMock)) throw new AuctionError("TBC_UNAVAILABLE", "decline-next needs the mock card rail (TBC_MODE=mock)");
@@ -171,6 +177,9 @@ export function createApp(opts: AppOptions): express.Express {
   });
   api.post("/orders/:orderId/refund", withMandate, (req, res) => {
     res.status(201).json(service.requestRefund(mandateOf(res), req.params.orderId, jsonBody(req)));
+  });
+  api.post("/orders/:orderId/dispute", withMandate, (req, res) => {
+    res.status(201).json(service.openDispute(mandateOf(res), req.params.orderId, jsonBody(req)));
   });
   // Not signed: the bank calls it. Only the payment id is used; the status is re-fetched (API.md §4).
   api.post("/tbc/callback", async (req, res) => {

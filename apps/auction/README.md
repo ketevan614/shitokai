@@ -24,7 +24,8 @@ pnpm --filter @autobroker/auction test           # service rules + signed HTTP c
   card-rail mandate, `2FzVfS…17xB`.
 - Set `AUCTION_ADMIN_TOKEN` to use `/api/admin/*`: `reset`, `lots/:lotId/end-in`, `events`,
   `webhooks`, `tbc/decline-next`, delivery (`orders/:orderId/advance`, `orders/:orderId/damage`)
-  and refunds (`refunds`, `refunds/:refundId/approve`, `/reject`) (API.md §9).
+  refunds (`refunds`, `refunds/:refundId/approve`, `/reject`) and disputes (`disputes`,
+  `disputes/:disputeId/resolve`) (API.md §9).
 - Set `AUCTION_WEBHOOK_SECRET` to send webhooks (signed, retried up to 6 times; API.md §6).
 
 ## Try it
@@ -86,5 +87,7 @@ MCP and webhooks were checked with Luka's real Python client (`McpAuction`, mcp 
   waits for the admin. Approved: the TBC capture is refunded (card rail), then the merchant's
   `record_refund` lowers `spent` (Solana rail: test USDC back to the vault), then
   `refund.completed`. A failed step leaves it `approved`; approving again retries.
+- **Disputes** are files for a person: the agent's reason, evidence and note, listed for the
+  admin, who marks them resolved. No money moves.
 
-Not built yet: disputes, the site UI, and TBC's real sandbox (`TBC_MODE=sandbox`).
+Not built yet: the site UI, and TBC's real sandbox (`TBC_MODE=sandbox`).
