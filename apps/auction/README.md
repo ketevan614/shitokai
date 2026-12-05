@@ -23,8 +23,8 @@ pnpm --filter @autobroker/auction test           # service rules + signed HTTP c
   sandbox page this server serves), or set `TBC_MOCK_AUTO_APPROVE=1`. Mock mode's fixture has a
   card-rail mandate, `2FzVfS…17xB`.
 - Set `AUCTION_ADMIN_TOKEN` to use `/api/admin/*`: `reset`, `lots/:lotId/end-in`, `events`,
-  `webhooks`, `tbc/decline-next`, and delivery: `orders/:orderId/advance`,
-  `orders/:orderId/damage` (API.md §9).
+  `webhooks`, `tbc/decline-next`, delivery (`orders/:orderId/advance`, `orders/:orderId/damage`)
+  and refunds (`refunds`, `refunds/:refundId/approve`, `/reject`) (API.md §9).
 - Set `AUCTION_WEBHOOK_SECRET` to send webhooks (signed, retried up to 6 times; API.md §6).
 
 ## Try it
@@ -33,6 +33,7 @@ pnpm --filter @autobroker/auction test           # service rules + signed HTTP c
 pnpm --filter auction signed-call GET "/api/lots?make=Toyota"          # signs with the agent key
 AUCTION_ADMIN_TOKEN=<same as the server> pnpm --filter auction smoke:devnet
 AUCTION_ADMIN_TOKEN=<same as the server> pnpm --filter auction smoke:devnet:card
+AUCTION_ADMIN_TOKEN=<same as the server> pnpm --filter auction smoke:devnet:refund
 ```
 
 `smoke:devnet` runs the whole Solana-rail flow on devnet. The user creates a mandate. The agent
@@ -44,6 +45,10 @@ auction verifies. Finally the user revokes the mandate and withdraws the rest.
 page, a win captured from the hold, and a new hold. Then demo flow D: the next capture is declined,
 the auction undoes `spent` with `record_refund`, and the agent pays the same order from a new
 Solana-rail mandate.
+
+`smoke:devnet:refund` runs delivery and refunds on devnet: on the Solana rail the car "arrives
+worse", the refund is approved at once and the test USDC goes back to the vault; on the card rail
+a partial refund waits for the admin, then the TBC capture is refunded and `spent` goes down.
 
 ## How it works
 
@@ -77,5 +82,9 @@ MCP and webhooks were checked with Luka's real Python client (`McpAuction`, mcp 
 - **Delivery** is moved by the admin: `advance` goes through `at_yard`, `shipped`, `in_poti`,
   `delivered`; `damage` marks the car as arrived worse than described (a `conditionReport`, which
   starts the refund flow). Each step sends `delivery.updated`.
+- **Refunds.** `WORSE_THAN_DESCRIBED` with a condition report is approved at once; anything else
+  waits for the admin. Approved: the TBC capture is refunded (card rail), then the merchant's
+  `record_refund` lowers `spent` (Solana rail: test USDC back to the vault), then
+  `refund.completed`. A failed step leaves it `approved`; approving again retries.
 
-Not built yet: refunds, disputes, the site UI, and TBC's real sandbox (`TBC_MODE=sandbox`).
+Not built yet: disputes, the site UI, and TBC's real sandbox (`TBC_MODE=sandbox`).

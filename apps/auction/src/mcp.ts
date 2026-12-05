@@ -40,7 +40,20 @@ const invoice = obj({
   fxUsdGel: { type: "number" }, paymentRef: str, lotIdHash: str, merchant: str, merchantTokenAccount: str, mint: str, dueAt: str,
 }, ["totalUsd", "totalBaseUnits", "paymentRef", "lotIdHash", "merchant", "dueAt"]);
 
+const evidence: Schema = {
+  type: "array", maxItems: 20, description: "At most 20 items.",
+  items: obj({
+    kind: { type: "string", enum: ["photo_url", "listing_photo_url", "audit_hash", "tx_sig", "note"] },
+    value: { type: "string", description: "A note: at most 500 characters." },
+  }, ["kind", "value"]),
+};
+const claimReason: Schema = { type: "string", enum: ["WORSE_THAN_DESCRIBED", "NOT_DELIVERED", "OTHER"] };
+
 const OUTPUT: Record<string, Schema> = {
+  refund: obj({
+    refundId: str, amountUsd: int, reason: str, status: { enum: ["under_review", "approved", "completed", "rejected"] },
+    txSig: str, tbcPayId: str, createdAt: str, completedAt: str,
+  }, ["refundId", "amountUsd", "reason", "status", "createdAt"]),
   lotsPage: obj({ lots: arr(lotPublic), nextCursor: { type: ["string", "null"] } }, ["lots", "nextCursor"]),
   lotDetail: obj({
     ...lotFields, serverTime: str, endsInMs: int,
@@ -170,6 +183,19 @@ export const TOOLS: Tool[] = [
     outputSchema: output(OUTPUT.order),
     annotations: { readOnlyHint: false, idempotentHint: true },
   },
+  {
+    name: "request_refund",
+    description: "Asks for a refund on a paid order. `reason`: `WORSE_THAN_DESCRIBED`, `NOT_DELIVERED` or `OTHER`. Attach evidence (photo URLs, listing photo URLs, audit hashes, tx signatures, a short note).",
+    inputSchema: input({
+      orderId,
+      reason: claimReason,
+      evidence,
+      amountUsd: { type: "integer", minimum: 1, description: "US cents; default: everything not yet refunded." },
+      note: { type: "string", maxLength: 500 },
+    }, ["orderId", "reason", "evidence"]),
+    outputSchema: output(OUTPUT.refund),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+  },
 ];
 
 const FRESH_TOOLS = new Set(["place_bid", "pay_order"]); // read the mandate from chain, not the 5 s cache
@@ -196,6 +222,10 @@ async function runTool(service: AuctionService, v: Verified, name: string, a: Re
     case "get_bid_status": return service.getBid(needMandate(v), a.bidId);
     case "get_order": return service.getOrder(needMandate(v), a.orderId);
     case "pay_order": return service.payOrder(needMandate(v), a.orderId, a.txSig === undefined ? {} : { txSig: a.txSig });
+    case "request_refund": {
+      const { orderId: id, ...rest } = a;
+      return service.requestRefund(needMandate(v), id, rest);
+    }
     default: throw new McpError(ErrorCode.InvalidParams, `unknown tool: ${name}`);
   }
 }

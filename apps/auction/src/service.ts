@@ -8,9 +8,9 @@
 import { randomBytes } from "node:crypto";
 import {
   FUELS, fxRate, isDamageCode, lotIdHashHex, paymentRefHex, usdCentsToTetri,
-  type Bid, type DamageCode, type DeliveryEvent, type DeliveryStage, type FeeQuote, type Invoice, type Lot,
-  type LotDetail, type LotPublic, type LotsPage, type Order, type Registration, type SellerDescription,
-  type WebhookEvent,
+  type Bid, type ClaimReason, type DamageCode, type DeliveryEvent, type DeliveryStage, type Evidence, type FeeQuote,
+  type Invoice, type Lot, type LotDetail, type LotPublic, type LotsPage, type Order, type Refund, type Registration,
+  type SellerDescription, type WebhookEvent,
 } from "@autobroker/shared";
 import { CardRailError, type CardRail, type CardStatus } from "@autobroker/payments";
 import seedLots from "./seed-lots.json" with { type: "json" };
@@ -33,6 +33,8 @@ const RIVAL = "rival";              // history marker for the rival bots
 const RIVAL_OPEN_FRACTION = 0.2;    // the first rival bid comes at 20% of the lot's duration
 const DELIVERY_STAGES: readonly DeliveryStage[] = ["at_yard", "shipped", "in_poti", "delivered"];
 const PAID_STATUSES: readonly Order["status"][] = ["paid", "partially_refunded", "refunded"];
+const CLAIM_REASONS: readonly ClaimReason[] = ["WORSE_THAN_DESCRIBED", "NOT_DELIVERED", "OTHER"];
+const EVIDENCE_KINDS: readonly Evidence["kind"][] = ["photo_url", "listing_photo_url", "audit_hash", "tx_sig", "note"];
 
 export interface ServiceOptions {
   chain: Chain;
@@ -89,10 +91,32 @@ interface OrderRecord {
   dueAtMs: number;
 }
 
+/** What the agent sent with a refund or dispute, kept for the person who reviews it. */
+export interface Claim {
+  reason: ClaimReason;
+  evidence: Evidence[];
+  note?: string;
+}
+
+/** GET /api/admin/refunds: a refund with its order and the agent's evidence. */
+export interface RefundReview {
+  orderId: string;
+  mandate: string;
+  rail: Order["rail"];
+  refund: Refund;
+  evidence: Evidence[];
+  note?: string;
+}
+
 const iso = (ms: number) => new Date(ms).toISOString();
 const clone = <T>(v: T): T => structuredClone(v);
 const isPositiveInt = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** US cents already paid back on the order (completed refunds). */
+function refundedUsd(order: Order): number {
+  return order.refunds.reduce((sum, r) => sum + (r.status === "completed" ? r.amountUsd : 0), 0);
+}
 
 /** Optional photo URLs for a delivery event: at most 10 http(s) URLs. */
 function photoList(v: unknown): string[] {
@@ -127,6 +151,8 @@ export class AuctionService {
   private usedTx = new Map<string, string>();     // settle txSig -> orderId
   private holdExpiry = new Map<string, number>(); // card-rail mandate -> its expiry (ms): the hold is released then
   private reversing = new Set<string>();          // orderIds whose declined capture is being undone on chain
+  private refundIndex = new Map<string, { orderId: string; claim: Claim }>(); // refundId -> its order
+  private completing = new Set<string>();         // refundIds whose money is being returned
   private lastHoldPoll = 0;
   private pending = new Set<Promise<void>>();
   private listeners: ((r: EventRecord) => void)[] = [];
@@ -163,6 +189,8 @@ export class AuctionService {
     this.usedTx.clear();
     this.holdExpiry.clear();
     this.reversing.clear();
+    this.refundIndex.clear();
+    this.completing.clear();
     this.lastHoldPoll = 0;
     this.seq = 0;
     const now = this.clock();
@@ -1037,6 +1065,143 @@ export class AuctionService {
         if (gen === this.generation && (!m || !isMandateActive(m, this.clock()))) this.retire(reg);
       }));
     }
+  }
+
+  // ------------------------------------------------------------------ refunds
+
+  /**
+   * POST /orders/:orderId/refund. Sandbox rule (API.md §4): WORSE_THAN_DESCRIBED on an order with a
+   * delivery conditionReport is approved at once; anything else waits for an admin. Approved
+   * refunds are paid back in the background, then refund.completed.
+   */
+  requestRefund(m: MandateInfo, orderId: unknown, input: unknown): Refund {
+    const b = body(input);
+    const claim = this.claim(b, b.amountUsd !== undefined && !isPositiveInt(b.amountUsd) ? ["amountUsd"] : []);
+    this.advance();
+    const rec = this.orderFor(m, orderId);
+    const { order } = rec;
+    if (order.status !== "paid" && order.status !== "partially_refunded") {
+      throw new AuctionError("ORDER_NOT_PAID", `order ${order.orderId} is ${order.status}`);
+    }
+    if (order.refunds.some((r) => r.status === "under_review" || r.status === "approved")) {
+      throw new AuctionError("REFUND_ALREADY_OPEN", `order ${order.orderId} already has a refund in progress`);
+    }
+    const left = order.invoice.totalUsd - refundedUsd(order);
+    const amountUsd = (b.amountUsd as number | undefined) ?? left;
+    if (amountUsd > left) throw invalid(["amountUsd"], `at most ${left} cents are left to refund on this order`);
+    const now = iso(this.clock());
+    const refund: Refund = { refundId: this.id("RFD"), amountUsd, reason: claim.reason, status: "under_review", createdAt: now };
+    order.refunds.push(refund);
+    order.updatedAt = now;
+    this.refundIndex.set(refund.refundId, { orderId: order.orderId, claim });
+    if (claim.reason === "WORSE_THAN_DESCRIBED" && order.delivery.history.some((e) => e.conditionReport)) {
+      this.approve(rec, refund);
+    }
+    return clone(refund);
+  }
+
+  /** POST /api/admin/refunds/:refundId/approve. Again on an approved refund: retries paying it back. */
+  approveRefund(refundId: unknown): Refund {
+    const { rec, refund } = this.refundById(refundId);
+    if (refund.status === "rejected") throw invalid(["refundId"], `refund ${refund.refundId} was rejected`);
+    if (refund.status !== "completed") this.approve(rec, refund);
+    return clone(refund);
+  }
+
+  /** POST /api/admin/refunds/:refundId/reject: only while under review. No event; get_order shows it. */
+  rejectRefund(refundId: unknown): Refund {
+    const { rec, refund } = this.refundById(refundId);
+    if (refund.status === "approved" || refund.status === "completed") {
+      throw invalid(["refundId"], `refund ${refund.refundId} is already ${refund.status}`);
+    }
+    if (refund.status === "under_review") {
+      refund.status = "rejected";
+      rec.order.updatedAt = iso(this.clock());
+    }
+    return clone(refund);
+  }
+
+  /** GET /api/admin/refunds: every refund, newest first, with the agent's evidence. */
+  listRefunds(): RefundReview[] {
+    const out: RefundReview[] = [];
+    for (const [refundId, { orderId, claim }] of this.refundIndex) {
+      const { order } = this.orders.get(orderId)!;
+      const refund = order.refunds.find((r) => r.refundId === refundId)!;
+      const { evidence, note } = clone(claim);
+      out.push({ orderId, mandate: order.mandate, rail: order.rail, refund: clone(refund), evidence, ...(note !== undefined ? { note } : {}) });
+    }
+    return out.reverse();
+  }
+
+  private refundById(refundId: unknown): { rec: OrderRecord; refund: Refund } {
+    const entry = typeof refundId === "string" ? this.refundIndex.get(refundId) : undefined;
+    if (!entry) throw invalid(["refundId"], `no refund ${String(refundId)}`);
+    const rec = this.orders.get(entry.orderId)!;
+    return { rec, refund: rec.order.refunds.find((r) => r.refundId === refundId)! };
+  }
+
+  private approve(rec: OrderRecord, refund: Refund): void {
+    refund.status = "approved";
+    rec.order.updatedAt = iso(this.clock());
+    this.track(this.payBack(rec, refund, this.generation));
+  }
+
+  /**
+   * Card rail: refund the TBC capture first. Then, both rails, the merchant's record_refund lowers
+   * `spent` (Solana rail: the test USDC goes back to the paying mandate's vault). Each step is done
+   * once; after a failure the refund stays "approved" and approving it again retries.
+   */
+  private async payBack(rec: OrderRecord, refund: Refund, gen: number): Promise<void> {
+    const { order } = rec;
+    if (this.completing.has(refund.refundId)) return;
+    this.completing.add(refund.refundId);
+    try {
+      if (order.rail === "tbc" && !refund.tbcPayId) {
+        const payId = order.payment.tbcPayId;
+        if (!payId) throw new Error("the card payment id is missing");
+        const rail = this.card();
+        const payment = await rail.getPayment(payId);
+        const left = payment.capturedTetri - payment.refundedTetri;
+        const last = refund.amountUsd >= order.invoice.totalUsd - refundedUsd(order);
+        const rate = fxRate(order.invoice.fxUsdGel ?? this.opts.fxUsdGel);
+        await rail.cancel(payId, last ? undefined : Math.min(left, usdCentsToTetri(refund.amountUsd, rate, "down")));
+        refund.tbcPayId = payId;
+      }
+      refund.txSig ??= await this.chain.recordRefund(order.mandate, BigInt(refund.amountUsd) * 10_000n);
+      if (gen !== this.generation) return;
+      const now = iso(this.clock());
+      refund.status = "completed";
+      refund.completedAt = now;
+      order.status = refundedUsd(order) >= order.invoice.totalUsd ? "refunded" : "partially_refunded";
+      order.updatedAt = now;
+      this.emit("refund.completed", order.mandate, {
+        orderId: order.orderId, refundId: refund.refundId, amountUsd: refund.amountUsd, txSig: refund.txSig, tbcPayId: refund.tbcPayId,
+      });
+    } catch (e) {
+      this.log(`refund ${refund.refundId}: ${(e as Error).message}; it stays approved, approve it again to retry`);
+    } finally {
+      this.completing.delete(refund.refundId);
+    }
+  }
+
+  /** reason, evidence (at most 20) and note of a refund or dispute request (API.md §3). */
+  private claim(b: Record<string, unknown>, bad: string[] = []): Claim {
+    if (!(CLAIM_REASONS as readonly unknown[]).includes(b.reason)) bad.push("reason");
+    const ev = b.evidence;
+    const okItem = (e: unknown) => {
+      if (!e || typeof e !== "object" || Array.isArray(e)) return false;
+      const { kind, value } = e as Record<string, unknown>;
+      return (EVIDENCE_KINDS as readonly unknown[]).includes(kind) && typeof value === "string" && value.trim() !== ""
+        && value.length <= (kind === "note" ? 500 : 2048);
+    };
+    if (!Array.isArray(ev) || ev.length > 20 || !ev.every(okItem)) bad.push("evidence");
+    if (b.note !== undefined && (typeof b.note !== "string" || b.note.length > 500)) bad.push("note");
+    if (bad.length) throw invalid(bad);
+    return {
+      reason: b.reason as ClaimReason,
+      evidence: (ev as Evidence[]).map(({ kind, value }) => ({ kind, value })),
+      ...(b.note !== undefined ? { note: b.note as string } : {}),
+    };
   }
 
   // ------------------------------------------------------------------ delivery (admin-driven)

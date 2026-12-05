@@ -69,7 +69,7 @@ test("lists the API.md tools with their descriptions, read-only hints and schema
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((t) => t.name), [
     "search_lots", "get_lot", "get_seller_description", "quote_fees", "register_mandate", "get_mandate_registration",
-    "place_bid", "get_bid_status", "get_order", "pay_order",
+    "place_bid", "get_bid_status", "get_order", "pay_order", "request_refund",
   ]);
   const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
   assert.equal(byName.get_seller_description.description,
@@ -120,6 +120,13 @@ test("a mandate session registers, bids (rejected without a BidAuth), wins and p
   assert.equal(structured(unpaid).error.details.invoice.hammerUsd, 485_000);
   const paid = structured(await client.callTool({ name: "pay_order", arguments: { orderId: won.orderId, txSig: "mock_settle" } }));
   assert.equal(paid.status, "paid");
+
+  const refund = structured(await client.callTool({ name: "request_refund", arguments: {
+    orderId: won.orderId, reason: "OTHER", evidence: [{ kind: "note", value: "the keys were missing" }], amountUsd: 10_000, note: null,
+  } }));
+  assert.deepEqual([refund.status, refund.amountUsd], ["under_review", 10_000]);
+  const again = await client.callTool({ name: "request_refund", arguments: { orderId: won.orderId, reason: "OTHER", evidence: [] } });
+  assert.deepEqual([again.isError, structured(again).error.code], [true, "REFUND_ALREADY_OPEN"]);
   await client.close();
 });
 

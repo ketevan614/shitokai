@@ -110,6 +110,15 @@ export function createApp(opts: AppOptions): express.Express {
   admin.post("/orders/:orderId/damage", (req, res) => {
     res.json(service.reportDamage(req.params.orderId, jsonBody(req)));
   });
+  admin.get("/refunds", (_req, res) => {
+    res.json({ refunds: service.listRefunds() });
+  });
+  admin.post("/refunds/:refundId/approve", (req, res) => {
+    res.json(service.approveRefund(req.params.refundId));
+  });
+  admin.post("/refunds/:refundId/reject", (req, res) => {
+    res.json(service.rejectRefund(req.params.refundId));
+  });
   admin.post("/tbc/decline-next", (req, res) => {
     const rail = service.cardRail;
     if (!(rail instanceof TbcMock)) throw new AuctionError("TBC_UNAVAILABLE", "decline-next needs the mock card rail (TBC_MODE=mock)");
@@ -159,6 +168,9 @@ export function createApp(opts: AppOptions): express.Express {
   api.post("/orders/:orderId/pay", withFreshMandate, async (req, res) => {
     const order = await service.payOrder(mandateOf(res), req.params.orderId, jsonBody(req));
     res.status(order.payment.status === "capturing" ? 202 : 200).json(order);
+  });
+  api.post("/orders/:orderId/refund", withMandate, (req, res) => {
+    res.status(201).json(service.requestRefund(mandateOf(res), req.params.orderId, jsonBody(req)));
   });
   // Not signed: the bank calls it. Only the payment id is used; the status is re-fetched (API.md §4).
   api.post("/tbc/callback", async (req, res) => {

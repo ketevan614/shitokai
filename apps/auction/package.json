@@ -10,6 +10,7 @@
     "signed-call": "tsx scripts/signed-call.ts",
     "smoke:devnet": "tsx scripts/devnet-smoke.ts",
     "smoke:devnet:card": "tsx scripts/devnet-card-smoke.ts",
+    "smoke:devnet:refund": "tsx scripts/devnet-refund-smoke.ts",
     "test": "tsx --test test/*.test.ts",
     "typecheck": "tsc -p ."
   },

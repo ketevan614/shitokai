@@ -5,7 +5,7 @@
 `pnpm --filter @autobroker/auction start` (devnet) or with `AUCTION_CHAIN_MODE=mock` (section 9).
 Webhooks are sent when `AUCTION_WEBHOOK_SECRET` is set. The card rail uses the TBC **mock**
 (`TBC_MODE=mock`); TBC's real sandbox is not connected. Delivery is moved by the admin
-endpoints (section 9). Not built yet: refunds and disputes (`request_refund`, `open_dispute`).
+endpoints (section 9). Refunds are live. Not built yet: disputes (`open_dispute`).
 Where this file and PROJECT_BRIEF §6.6 differ, this file wins. Section 0 lists the differences.
 
 ---
@@ -517,13 +517,19 @@ Errors:
 Body: `{ "reason": ClaimReason, "evidence": Evidence[], "amountUsd"?: number, "note"?: string }`
 (`amountUsd` defaults to the full `invoice.totalUsd`.)
 
-**201** `Refund`. In the sandbox it is approved at once when the reason is
+**201** `Refund`. In the sandbox it is approved at once (`approved`) when the reason is
 `WORSE_THAN_DESCRIBED` and the order has a delivery `conditionReport`; otherwise it stays
-`under_review` until an admin decides. On approval, the auction calls `record_refund` on chain
-(Solana rail: test USDC back to the vault; both rails: `spent` goes down) and, on the card rail,
-refunds the TBC capture. Then: `refund.completed`.
+`under_review` until an admin decides. On approval, the auction refunds the TBC capture on the
+card rail, then calls `record_refund` on chain for the order's paying mandate (Solana rail: test
+USDC back to the vault; both rails: `spent` goes down). Then the refund is `completed` (with
+`txSig`), the order is `partially_refunded` or `refunded`, and `refund.completed` is sent. A
+rejected refund sends no event: `get_order` shows it.
 
-Errors: `ORDER_NOT_PAID`, `REFUND_ALREADY_OPEN`.
+- Orders `paid` or `partially_refunded` only; one refund `under_review` or `approved` at a time.
+- `amountUsd` (US cents) is at most what is not refunded yet. `evidence` is required (it may be
+  empty): at most 20 items, a `note` value at most 500 characters. `note` at most 500.
+
+Errors: `ORDER_NOT_PAID`, `REFUND_ALREADY_OPEN`, `VALIDATION_FAILED`.
 
 ### POST `/orders/:orderId/dispute`
 Body: `{ "reason": ClaimReason, "evidence": Evidence[], "note"?: string }`
@@ -767,7 +773,8 @@ run with the real agent key. The differences:
 | POST | `/api/admin/orders/:orderId/advance` `{photos?}` | next delivery stage: `at_yard` → `shipped` → `in_poti` → `delivered` |
 | POST | `/api/admin/orders/:orderId/damage` `{newDamage[], photos?}` | "arrived worse than described": the order goes to `delivered` with a `conditionReport` |
 | POST | `/api/admin/tbc/decline-next` `{kind?: "hold" \| "capture" \| "any"}` | the next TBC hold approval or capture is declined (mock TBC, one shot; default `any`) |
-| POST | `/api/admin/refunds/:refundId/approve` and `/reject` | decides a refund under review |
+| GET | `/api/admin/refunds` | every refund, newest first, with its order, the agent's evidence and note |
+| POST | `/api/admin/refunds/:refundId/approve` and `/reject` | decides a refund under review. `approve` again on an `approved` refund retries paying it back after a failure |
 | GET | `/api/admin/events?limit=` | the last events sent to agents, newest first (for testing) |
 
 **Delivery** (admin only; no timer moves it). Both endpoints need a paid order (`ORDER_NOT_PAID`
