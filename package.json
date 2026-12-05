@@ -15,6 +15,9 @@
     "kb:migrate": "cd apps/scraper && .venv/bin/python -m scraper.migrate",
     "scraper:setup": "cd apps/scraper && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt",
     "kb:load-myauto": "cd apps/scraper && .venv/bin/python -m scraper.load_myauto",
-    "kb:load-myparts": "cd apps/scraper && .venv/bin/python -m scraper.load_myparts"
+    "kb:load-myparts": "cd apps/scraper && .venv/bin/python -m scraper.load_myparts",
+    "scraper:chrome": "apps/scraper/bin/start-chrome.sh",
+    "scraper:collect": "cd apps/scraper && .venv/bin/python -m scraper.collect",
+    "scraper:install-cron": "apps/scraper/bin/install-cron.sh"
   }
 }
