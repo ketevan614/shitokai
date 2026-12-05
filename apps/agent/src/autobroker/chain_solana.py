@@ -21,11 +21,11 @@ import json
 import struct
 import threading
 import time
-import urllib.request
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import httpx
 from solders.hash import Hash
 from solders.instruction import AccountMeta, Instruction
 from solders.keypair import Keypair
@@ -80,6 +80,9 @@ class SolanaChain:
         self.mint = Pubkey.from_string(os.environ["TEST_USDC_MINT"])
         self._merchant_env = os.getenv("MERCHANT_PUBKEY", "")
         self._lock = threading.RLock()
+        # One kept-alive connection: a new TLS handshake per call cost about half of each transaction.
+        self._http = httpx.Client(timeout=20)
+        self._blockhash: tuple[float, Hash] | None = None
         self._cache: dict[str, tuple[float, Any]] = {}
         self._token_program: Pubkey | None = None
         self._merchant: Pubkey | None = None
@@ -87,14 +90,14 @@ class SolanaChain:
     # ------------------------------------------------------------------ RPC
     def _rpc(self, method: str, params: list) -> Any:
         body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
-        req = urllib.request.Request(self.rpc_url, data=body, headers={"Content-Type": "application/json"})
         out = None
         for attempt in range(4):  # the public devnet RPC drops and rate-limits requests; a signed
             try:                  # transaction is safe to resend, the cluster de-duplicates it
-                with urllib.request.urlopen(req, timeout=20) as r:
-                    out = json.loads(r.read())
+                r = self._http.post(self.rpc_url, content=body, headers={"Content-Type": "application/json"})
+                r.raise_for_status()
+                out = r.json()
                 break
-            except (OSError, ValueError) as exc:
+            except (httpx.HTTPError, OSError, ValueError) as exc:
                 if attempt == 3:
                     raise self._error("RpcUnavailable", f"{method}: {type(exc).__name__}") from exc
                 time.sleep(1.5 * (attempt + 1))
@@ -124,18 +127,21 @@ class SolanaChain:
     def _send(self, ix: Instruction, signers: list[Keypair]) -> str:
         """Simulates first (a rejected call never lands), sends, and waits for confirmation."""
         with self._lock:
-            blockhash = Hash.from_string(self._rpc("getLatestBlockhash", [{"commitment": "confirmed"}])["value"]["blockhash"])
+            if self._blockhash is None or time.monotonic() - self._blockhash[0] > 30:  # valid for about a minute
+                self._blockhash = (time.monotonic(), Hash.from_string(
+                    self._rpc("getLatestBlockhash", [{"commitment": "confirmed"}])["value"]["blockhash"]))
+            blockhash = self._blockhash[1]
             tx = Transaction.new_signed_with_payer([ix], signers[0].pubkey(), signers, blockhash)
             sig = self._rpc("sendTransaction", [base64.b64encode(bytes(tx)).decode(),
                                                 {"encoding": "base64", "preflightCommitment": "confirmed"}])
-            for _ in range(60):
+            for _ in range(150):
                 status = self._rpc("getSignatureStatuses", [[sig]])["value"][0]
                 if status and status.get("err"):
                     raise self._from_tx_error(status["err"], [], "transaction failed")
                 if status and status.get("confirmationStatus") in ("confirmed", "finalized"):
                     self._cache.clear()
                     return sig
-                time.sleep(0.5)
+                time.sleep(0.2)
             raise self._error("ChainRejected", f"transaction {sig} was not confirmed in 30 s")
 
     # ------------------------------------------------------------------ addresses
