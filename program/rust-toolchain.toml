@@ -1,4 +1,6 @@
+# Host toolchain (IDL build and LiteSVM tests; LiteSVM 0.18 pulls Agave 4.3 crates that need a
+# recent Rust). The on-chain build uses platform-tools v1.57 (Rust 1.95) via `anchor build`.
 [toolchain]
-channel = "1.89.0"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]
 profile = "minimal"

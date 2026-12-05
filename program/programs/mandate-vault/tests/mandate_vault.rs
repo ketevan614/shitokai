@@ -48,8 +48,9 @@ impl Env {
 
     fn bare() -> Self {
         let mut svm = LiteSVM::new();
-        let bytes = include_bytes!(concat!(env!("CARGO_TARGET_TMPDIR"), "/../deploy/mandate_vault.so"));
-        svm.add_program(mandate_vault::id(), bytes).unwrap();
+        let so = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/deploy/mandate_vault.so");
+        let bytes = std::fs::read(so).unwrap_or_else(|e| panic!("{so}: {e}. Run `anchor build` first."));
+        svm.add_program(mandate_vault::id(), &bytes).unwrap();
         let (user, agent, merchant) = (Keypair::new(), Keypair::new(), Keypair::new());
         for k in [&user, &agent, &merchant] {
             svm.airdrop(&k.pubkey(), 10_000_000_000).unwrap();
