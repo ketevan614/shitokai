@@ -3,7 +3,6 @@ name = "mandate-vault"
 version = "0.1.0"
 description = "AutoBroker mandate vault: the user's signed spending limits for an AI agent, enforced on chain"
 edition.workspace = true
-rust-version.workspace = true
 
 [lib]
 crate-type = ["cdylib", "lib"]
@@ -20,16 +19,18 @@ custom-heap = []
 custom-panic = []
 
 [dependencies]
-anchor-lang = { version = "=1.1.2", features = ["init-if-needed"] }
-anchor-spl = "=1.1.2"
+anchor-lang = { version = "=1.2.2", features = ["init-if-needed"] }
+anchor-spl = "=1.2.2"
 
 [dev-dependencies]
-litesvm = "0.10.0"
-solana-message = "3.0.1"
-solana-transaction = "3.0.2"
-solana-signer = "3.0.0"
-solana-keypair = "3.0.1"
-solana-account = "3"
+# LiteSVM 0.18 loads SBPF v3 programs and pins its Agave crates with ~ (0.15 floats onto
+# newer Agave crates whose APIs changed, and stops compiling).
+litesvm = "0.18.3"
+solana-message = "4"
+solana-transaction = "4"
+solana-signer = "3"
+solana-keypair = "3"
+solana-account = "4"
 sha2 = "0.10.9"
 
 [lints.rust]

@@ -1,7 +1,10 @@
 skip_local_validator = true
 
 [toolchain]
-anchor_version = "1.1.2"
+anchor_version = "1.2.2"
+# Devnet only accepts SBPF v3 programs (SIMD-0500). Anchor 1.2 + Agave CLI 4.4 build them;
+# Anchor 1.1 builds v0, which devnet rejects. solana_version is not pinned here because Anchor
+# then reinstalls the CLI on every run; install Agave 4.4.2 yourself (see README).
 package_manager = "pnpm"
 
 [features]

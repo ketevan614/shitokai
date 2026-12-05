@@ -406,7 +406,9 @@ Ketevan may add codes when the data shows a need; announce it.
 
 ### 8.1 Mandate Vault program (`program/`, Anchor)
 
-**Built:** program id `HxQ8h4dENXL4RrkFE3TnUCJLyVSnxqwZ4Hy4BTrFHPPC`, Anchor 1.1.2. The tables
+**Built and deployed on devnet:** program id `HxQ8h4dENXL4RrkFE3TnUCJLyVSnxqwZ4Hy4BTrFHPPC`,
+Anchor 1.2.2, SBPF v3 (devnet rejects older bytecode since SIMD-0500; see `program/README.md`).
+Test-USDC mint `3fycx4nVqsmiLnc3yfMS6i8F1TBT9ozESYuY3R3qPds7`. The tables
 below describe what the code does; where it decided something the first draft left open, the
 row says so.
 
