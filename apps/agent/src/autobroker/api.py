@@ -96,6 +96,8 @@ def _warm_kb() -> None:
         for m in rows.models():
             rows.resale_rows(m["id"])
             rows.part_rows(m["id"], "hood")
+        if rt.kb.embedder is not None:
+            rt.kb.embedder("Toyota Prius")  # loads the embedding model now, not on the first question
         log.info("knowledge base warmed (%s)", rt.kb.backend)
     except Exception:
         log.exception("knowledge base warm-up failed; queries will load on demand")

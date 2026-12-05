@@ -7,6 +7,7 @@ from __future__ import annotations
 import datetime as _dt
 import json
 import math
+import re
 import time
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Callable, Protocol
@@ -186,6 +187,39 @@ def _formula(rule: dict) -> dict:
 
 def _state(location: str) -> str:
     return location.split(" - ")[0].strip().lower()
+
+
+_YEAR = re.compile(r"\b(19[89]\d|20[0-3]\d)\b")
+_YEAR_RANGE = re.compile(r"\b(19\d\d|20\d\d)-(19\d\d|20\d\d)\b")
+_FUEL_WORDS = {"hybrid": "hybrid", "hibridi": "hybrid", "petrol": "petrol", "gasoline": "petrol", "benzini": "petrol",
+               "diesel": "diesel", "dizeli": "diesel", "electric": "electric", "elektro": "electric", "ev": "electric"}
+_CONDITION_WORDS = {"used": "used", "second": "used", "secondhand": "used", "meoradi": "used",
+                    "new": "new", "akhali": "new", "brand": "new"}
+
+
+def _query_facts(text_norm: str) -> dict:
+    """Year, fuel and part condition named in a normalized question."""
+    words = text_norm.split()
+    year = _YEAR.search(text_norm)
+    return {"year": int(year.group(1)) if year else None,
+            "fuel": next((_FUEL_WORDS[w] for w in words if w in _FUEL_WORDS), None),
+            "condition": next((_CONDITION_WORDS[w] for w in words if w in _CONDITION_WORDS), None)}
+
+
+def _fact_matches(wants: dict, doc_text: str) -> int:
+    """How many of the question's facts a kb_doc text (scripts/build_kb_docs.py format) agrees with."""
+    n = 0
+    if wants["year"]:
+        span = _YEAR_RANGE.search(doc_text)
+        if span:
+            n += int(span.group(1)) <= wants["year"] <= int(span.group(2))
+        else:
+            n += 2 * (f" {wants['year']} " in doc_text)  # a car document names one exact year
+    if wants["fuel"]:
+        n += f" {wants['fuel']}," in doc_text
+    if wants["condition"]:
+        n += f", {wants['condition']} part" in doc_text
+    return n
 
 
 class KnowledgeBase:
@@ -509,10 +543,42 @@ class KnowledgeBase:
                 embedding = None
         if not text_norm and embedding is None:
             return []
-        hits = self.rows.search_docs(text_norm, embedding, kind, model_id, part_code, limit)
+        # Query understanding: a model or part named in the question becomes an exact filter, so
+        # "used rear bumper for a Prius" cannot return a Camry bumper however close its vector is.
+        # Looser tiers follow only to fill the list.
+        want_model = model_id if model_id is not None else getattr(self.resolve_model_text(text), "id", None)
+        want_part = part_code or (None if kind == "car" else self._part_in_text(text_norm))
+        tiers = [(want_model, want_part)]
+        if model_id is None and part_code is None:
+            tiers += [(want_model, None), (None, want_part), (None, None)]
+        wants = _query_facts(text_norm)
+        hits: list[KbHit] = []
+        seen: set[int] = set()
+        for tier in dict.fromkeys(tiers):
+            if len(hits) >= limit:
+                break
+            found = [h for h in self.rows.search_docs(text_norm, embedding, kind, tier[0], tier[1],
+                                                      max(20, limit * 4)) if h.docId not in seen]
+            # Years, fuel and new/used are exact facts that vectors and trigrams rank poorly:
+            # inside a tier, documents that agree with them come first, then by fused score.
+            found.sort(key=lambda h: (-_fact_matches(wants, h.textKa), -h.score, h.docId))
+            for h in found[:limit - len(hits)]:
+                seen.add(h.docId)
+                hits.append(h)
         if hits or kind not in (None, "part") or not text_norm:
             return hits
         return self._title_search(text_norm, model_id, part_code, limit)
+
+    @staticmethod
+    def _part_in_text(query: str) -> str | None:
+        """A part named in a sentence. Stricter than resolve_part: a wrong filter hides good hits."""
+        best: tuple[float, int, str] | None = None
+        for code in PART_CODES:
+            for name in [code.replace("_", " "), *PART_SYNONYMS.get(code, [])]:
+                key = (word_similarity(name, query), len(name))
+                if best is None or key > best[:2]:
+                    best = (*key, code)
+        return best[2] if best and best[0] >= 0.75 else None
 
     def _part_titles(self) -> list[dict]:
         getter = getattr(self.rows, "part_titles", None)

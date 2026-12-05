@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 
 from ..config import settings
+from . import embed
 from .base import (
     CustomsResult,
     FeeResult,
@@ -33,12 +34,15 @@ def _build() -> KnowledgeBase:
     from .pg import PgRows
 
     rows = PgRows(settings().database_url)
+    embedder = None
+    if embed.enabled():  # vector arm of the hybrid search; without it search is trigram-only
+        embedder = embed.embed_query
     if mode == "pg":
-        return KnowledgeBase(HybridRows(rows, MockRows()))
+        return KnowledgeBase(HybridRows(rows, MockRows()), embedder)
     # auto: use Postgres only when it answers and has data; empty tables fall back to the mock.
     try:
         if rows.probe() > 0:
-            return KnowledgeBase(HybridRows(rows, MockRows()))
+            return KnowledgeBase(HybridRows(rows, MockRows()), embedder)
         log.info("KB: vehicle_model is empty, using the mock fixture")
     except Exception as exc:  # connection refused, timeout, missing table, missing driver
         log.info("KB: Postgres not usable (%s), using the mock fixture", type(exc).__name__)

@@ -37,3 +37,6 @@ __pycache__/
 .DS_Store
 .pytest_cache/
 apps/agent/.data/
+
+# local embedding model files
+.models/

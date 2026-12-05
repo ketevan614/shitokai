@@ -26,6 +26,7 @@ pnpm dev                                            # UI on http://localhost:300
 | `LLM_VISION_MODEL` | optional separate model for photos |
 | `LLM_BUDGET_USD` | hard spend cap per process; when reached the service continues on the fallbacks |
 | `KB_MODE` | `auto` (Postgres if it answers and has data, else the mock seed), `pg`, `mock` |
+| `KB_EMBED` | `1` turns on the vector arm of the search (`uv sync --extra embed` first; model `mxbai-embed-large-v1`, about 1.3 GB in `apps/agent/.models`). Off: spelling match and filters only |
 | `AUCTION_MODE` | `mock` (in-process auction with rival bidders) or `mcp` (Akaki's server) |
 | `CHAIN_MODE` | `mock` (in-process copy of the mandate program's rules) or `devnet` |
 | `DEMO_DISABLE_FIREWALL` | `1` switches off layers 1 and 2 to show the on-chain mandate stopping a hijacked agent |
@@ -38,10 +39,10 @@ A chat turn on the chat model costs about $0.05; the photo and screening calls a
 |---|---|
 | Cost engine, ranking, bidding logic, policy check, audit log, firewall | real code, tested |
 | Chat agent on Claude | real |
-| Knowledge base data | **live** when `DATABASE_URL` points at the team's hosted Postgres (Supabase): resale listings (myauto.ge) and part prices (myparts.ge), about 9,900 and 13,300 rows. Labour, customs, shipping and auction-fee tables are empty there, so those four come from the hand-made seed (`kb/fixtures/kb.json`) and are marked `MOCK_DATA` on every cost line. `kb_doc` is empty too, so free-text search uses trigram matching on part titles, without embeddings |
+| Knowledge base data | **live** when `DATABASE_URL` points at the team's hosted Postgres (Supabase): resale listings (myauto.ge) and part prices (myparts.ge), about 9,900 and 13,300 rows. Labour, customs, shipping and auction-fee tables are empty there, so those four come from the hand-made seed (`kb/fixtures/kb.json`) and are marked `MOCK_DATA` on every cost line. Free-text search reads `kb_doc`: 1,141 English summary documents (785 part-price, 356 market-price) built and embedded by `scripts/build_kb_docs.py`; re-run it after the scraper adds data |
 | Customs rules | excise rates, hybrid rule and age counting are from the law text (matsne.gov.ge, document 6826443, in force 2 April 2026). The import-duty formula and the fixed fees come from broker calculators and are not verified against rs.ge |
 | Auction | **mock** (`auction/mock.py`) following `apps/auction/API.md`. The signed MCP client (`auction/mcp_client.py`) is written and has never connected to the real server; the API process does not start in `mcp` mode yet |
-| Solana | **mock** (`chain.py::MockChain`, same rules as the program). `SolanaChain` is a placeholder until the Anchor IDL and program id exist |
+| Solana | **mock** (`chain.py::MockChain`, same checks and error names as `program/`). The real program exists on devnet; `SolanaChain` is still a placeholder (needs a Python client and the team's `keys/`) |
 | TBC card rail | mock, through the mock auction |
 
 Every cost line carries the ids of the knowledge-base records behind it. Lines served from the mock seed are marked `MOCK_DATA` and cap the confidence of the estimate.
@@ -83,6 +84,17 @@ One vision call reads up to 6 photos and only **observes**: view of each photo, 
 - merges that with the listing's damage codes; a part the listing implies but no photo shows is **kept**, at low confidence, and listed as "not visible in photos";
 - infers likely hidden damage (radiator and support behind a crushed bumper and hood, suspension behind a displaced wheel);
 - computes the confidence itself from photo coverage and structural signals. The model's own confidence is never used.
+
+### Search (`kb/`)
+Inside the system everything is English; Georgian is only spoken with the user. Money figures never come from
+search: the cost engine uses exact lookups by model, year, fuel and part code. Free-text search (`kb_search`) serves
+questions in chat:
+1. the chat model translates the question to English;
+2. a model or part named in it becomes an exact filter;
+3. one SQL statement fuses a vector match and a trigram spelling match (reciprocal rank fusion);
+4. documents that agree with the question's year, fuel and new/used come first.
+
+On 14 test questions (English and transliterated Georgian) the right document was first in 14.
 
 ### Bidding (`strategy.py`, `personalities.py`)
 - Rival model: the highest rival price is log-normal, fitted to past hammer prices for the model when the auction has at least three, else a prior tied to the car's break-even.

@@ -28,8 +28,8 @@ from .models import MandateView
 
 ERROR_CODES = (
     "OverPerLot", "OverTotalCap", "Expired", "Revoked", "WrongAgent", "TooManyLots",
-    "OverAuthorized", "NotActive", "NotFound",
-)
+    "OverAuthorized", "ZeroAmount", "NotARaise", "BidNotActive", "RefundTooLarge", "NotFound",
+)  # names as in program/programs/mandate-vault/src/errors.rs; NotFound is the mock's own
 
 
 class ChainError(Exception):
@@ -100,7 +100,7 @@ class MockChain:
             m = self._mandate(mandate)
             self._non_negative(amount)
             if amount > m.spent:
-                raise ChainError("OverAuthorized", "refund is larger than the amount spent")
+                raise ChainError("RefundTooLarge", "refund is larger than the amount spent")
             m.spent -= amount
             return self._sig()
 
@@ -134,16 +134,21 @@ class MockChain:
                 raise ChainError("Revoked", "mandate is revoked")
             if self.now() >= m.expiresAt:
                 raise ChainError("Expired", "mandate has expired")
-            if auth is not None and auth.status == "settled":
-                raise ChainError("NotActive", "this lot is already settled")
-            existing = auth.amount if auth is not None and auth.status == "active" else 0
-            delta = amount_units - existing  # negative when the authorization is lowered
+            # same checks, in the same order, as `authorize` in the program's lib.rs
+            if amount_units <= 0:
+                raise ChainError("ZeroAmount", "amount must be above zero")
             if amount_units > m.maxPerLot and not cosigned:
                 raise ChainError("OverPerLot", "amount is above the per-lot limit; needs the user's co-signature")
-            if m.spent + m.reserved + delta > m.totalCap:  # a co-signature never lifts this
-                raise ChainError("OverTotalCap", "amount does not fit in the mandate's total cap")
             if m.lotsWon >= m.maxLots:
                 raise ChainError("TooManyLots", "the mandate's lot count is used up")
+            if auth is not None and auth.status == "settled":
+                raise ChainError("BidNotActive", "this lot is already settled")
+            existing = auth.amount if auth is not None and auth.status == "active" else 0
+            if amount_units <= existing:
+                raise ChainError("NotARaise", "an authorization can only be raised; release it to lower it")
+            delta = amount_units - existing
+            if m.spent + m.reserved + delta > m.totalCap:  # a co-signature never lifts this
+                raise ChainError("OverTotalCap", "amount does not fit in the mandate's total cap")
             # all checks passed: mutate
             m.reserved += delta
             self._auths[(mandate, lot_id)] = BidAuth(
@@ -163,9 +168,15 @@ class MockChain:
         with self._lock:
             m = self._mandate(mandate)
             self._non_negative(final_amount_units)
+            if self.now() >= m.expiresAt:  # a won lot can be paid after revoke, not after expiry
+                raise ChainError("Expired", "mandate has expired")
             auth = self._active_auth(mandate, lot_id)
+            if final_amount_units <= 0:
+                raise ChainError("ZeroAmount", "amount must be above zero")
             if final_amount_units > auth.amount:
                 raise ChainError("OverAuthorized", "final amount is above the authorized amount")
+            if m.lotsWon >= m.maxLots:
+                raise ChainError("TooManyLots", "the mandate's lot count is used up")
             m.spent += final_amount_units
             m.reserved -= auth.amount
             m.lotsWon += 1
@@ -192,7 +203,7 @@ class MockChain:
         if auth is None:
             raise ChainError("NotFound", f"no bid authorization for lot {lot_id}")
         if auth.status != "active":
-            raise ChainError("NotActive", f"bid authorization is {auth.status}")
+            raise ChainError("BidNotActive", f"bid authorization is {auth.status}")
         return auth
 
     @staticmethod

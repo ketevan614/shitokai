@@ -15,6 +15,11 @@ dependencies = [
   "python-dotenv>=1.0",
 ]
 
+[project.optional-dependencies]
+embed = [
+    "fastembed>=0.9.1",
+]
+
 [dependency-groups]
 dev = ["pytest>=8"]
 
