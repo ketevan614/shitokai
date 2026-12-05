@@ -151,4 +151,20 @@ label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color:
   .right { min-height: 360px; }
   .list { max-height: none; }
   .topbar-right { margin-left: 0; }
+  .col.mid { order: -1; }
+  .col.right { order: 0; }
+  .col.left { order: 1; }
 }
+
+.modal-bg { position: fixed; inset: 0; background: rgba(20, 25, 40, .45); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 12px; }
+.modal { background: #fff; border-radius: 12px; padding: 14px; width: min(640px, 100%); max-height: 90vh; overflow-y: auto; }
+.stage { border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-bottom: 8px; }
+.warnbox { border: 1px solid var(--warn); background: var(--warn-soft); border-radius: 8px; padding: 8px; margin-top: 8px; font-size: 12px; }
+.warnbox ul { margin: 4px 0 0; padding-left: 18px; }
+.warnline { color: var(--warn); background: var(--warn-soft); border-radius: 8px; padding: 6px 8px; }
+.failbox { border: 1px solid var(--bad); background: var(--bad-soft); border-radius: 8px; padding: 8px; margin-top: 8px; font-size: 12px; }
+.watch { background: var(--accent-soft); color: var(--accent); padding: 6px 12px; border-radius: 8px; font-weight: 600; margin-bottom: 8px; }
+.waiting { font-size: 12px; color: var(--muted); margin: 4px 0 8px; }
+.banner { position: sticky; top: 0; z-index: 20; }
+.bubble p { margin: 0 0 6px; } .bubble p:last-child, .bubble ul:last-child { margin-bottom: 0; } .bubble ul { margin: 0 0 6px; padding-left: 18px; }
+.bubble.assistant { white-space: normal; }

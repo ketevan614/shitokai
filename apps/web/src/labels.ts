@@ -62,6 +62,28 @@ const L: Record<string, string> = {
   FX_FALLBACK: "გამოყენებულია სარეზერვო კურსი",
   CUSTOMS_ESTIMATED: "განბაჟება სავარაუდოა",
   LOW_SAMPLE: "მცირე რაოდენობის მონაცემები",
+  RIVALS_FROM_HISTORY: "მეტოქეები ისტორიიდან", confidence_high: "მაღალი სანდოობა", confidence_medium: "საშუალო სანდოობა", confidence_low: "დაბალი სანდოობა",
+  NO_MARGIN: "მარჟა არ რჩება", PRICE_ABOVE_CAP: "ფასი აღემატება ლიმიტს", CAPPED_BY_LANDED_LIMIT: "შეზღუდულია საბოლოო ღირებულების ლიმიტით",
+  OVER_LANDED_COST: "აღემატება საბოლოო ღირებულების ლიმიტს", OVER_PER_LOT: "აღემატება ლოტის ლიმიტს", MANDATE_INACTIVE: "მანდატი აქტიური არ არის",
+  TOO_MANY_OUTBIDS: "ძალიან ბევრი გადაჯაჭვება", USER_DECLINED: "მომხმარებელმა უარყო", USER_EXCLUDED: "მომხმარებელმა გამორიცხა", USER_STOPPED: "მომხმარებელმა შეაჩერა",
+  WAITING_FOR_LAST_SECONDS: "ველოდებით ბოლო წამებს", WAITING_FOR_MID: "ველოდებით შუა ეტაპს", NEEDS_APPROVAL_LOW_CONFIDENCE: "დაბალი სანდოობა, საჭიროა დადასტურება",
+  CARD_DECLINED: "ბარათი უარყოფილია", NEEDS_NEW_MANDATE: "საჭიროა ახალი მანდატი", LOT_CLOSED: "ლოტი დახურულია", RESALE_DATA_MISSING: "გაყიდვის მონაცემები არ არის",
+  SHIPPING_RATE_MISSING: "გადაზიდვის ტარიფი არ არის", CUSTOMS_RULES_MISSING: "განბაჟების წესები არ არის", WORSE_THAN_DESCRIBED: "აღწერილზე უარესია",
+  INVOICE_ABOVE_AUTHORIZATION: "ინვოისი აღემატება ავტორიზაციას", ANSWER_OUTBID: "გადაგვიქრეს",
+  airbag_reset: "ბალიშის სისტემის გადატვირთვა", radiator_support: "რადიატორის საყრდენი", frame_pull: "ჩარჩოს გასწორება",
+  PRICE_MISSING: "ფასი არ არის ბაზაში",
+  // damage detail
+  cosmetic: "კოსმეტიკური", moderate: "საშუალო", severe: "მძიმე", destroyed: "განადგურებული",
+  photo: "ჩანს ფოტოზე", damage_code: "ლისტინგის დაზიანების კოდიდან", inferred_hidden: "ვარაუდობთ ფარულ დაზიანებას",
+  paint_panel: "პანელის შეღებვა", body_straighten_light: "ძარის გასწორება (მსუბუქი)",
+  mechanical_diag: "მექანიკური დიაგნოსტიკა", alignment: "გეომეტრიის რეგულირება",
+  door_fl: "წინა მარცხენა კარი", door_fr: "წინა მარჯვენა კარი", door_rl: "უკანა მარცხენა კარი", door_rr: "უკანა მარჯვენა კარი",
+  fender_l: "მარცხენა ფრთა", fender_r: "მარჯვენა ფრთა", quarter_panel_l: "უკანა მარცხენა ფრთა", quarter_panel_r: "უკანა მარჯვენა ფრთა",
+  trunk_lid: "საბარგულის სახურავი", taillight_l: "უკანა მარცხენა ფარი", taillight_r: "უკანა მარჯვენა ფარი",
+  headlight_l: "წინა მარცხენა ფარი", headlight_r: "წინა მარჯვენა ფარი", condenser: "კონდენსატორი",
+  airbag_driver: "მძღოლის ბალიში", airbag_passenger: "მგზავრის ბალიში",
+  // payment
+  awaiting_payment: "ელოდება გადახდას", failed: "ვერ მოხერხდა",
   // actors / audit
   agent: "აგენტი", user: "მომხმარებელი", system: "სისტემა", chain: "ჯაჭვი", auction: "აუქციონი", firewall: "ფაიერვოლი", policy: "პოლიტიკა",
   // modes
@@ -79,3 +101,14 @@ export function label(code: string | null | undefined): string {
 }
 
 export const FUELS = ["petrol", "diesel", "hybrid", "electric"];
+
+/** Cost notes look like "CODE" or "CODE:arg". */
+export function noteLabel(n: string): string {
+  const [code, arg] = n.split(":");
+  if (code === "CONTINGENCY") return `რეზერვი გაუთვალისწინებელ ხარჯებზე: ${arg}%`;
+  if (code === "MOCK_DATA") return `სატესტო (placeholder) მონაცემი: ${label(arg)}`;
+  if (code === "PART_PRICE_MISSING") return `ნაწილის ფასი ბაზაში არ არის: ${label(arg)}`;
+  if (code === "PART_PRICE_FROM_OTHER_MODELS") return `ფასი სხვა მოდელებიდანაა აღებული: ${label(arg)}`;
+  if (code === "UNPRICEABLE_DAMAGE") return `დაზიანების ფასი ვერ დაითვალა: ${label(arg)}`;
+  return label(n);
+}

@@ -17,7 +17,12 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [extras, setExtras] = useState<ChatMessage[]>([]);
   const [activity, setActivity] = useState<ActivityLine[]>([]);
+  const [railHint, setRailHint] = useState<{ rail: "solana" | "tbc"; n: number } | null>(null);
+  const [outbox, setOutbox] = useState<{ n: number; text: string } | null>(null);
+  const [chatBusy, setChatBusy] = useState(false);
   const actId = useRef(0);
+  const downRef = useRef(false);
+  downRef.current = down;
   const sidRef = useRef<string | null>(null);
 
   const onError = useCallback((e: unknown) => {
@@ -37,19 +42,20 @@ export default function App() {
   // Session bootstrap; retried every 5 s while the backend is down.
   const boot = useCallback(async () => {
     try {
-      let id = sessionStorage.getItem(SESSION_KEY);
+      let id = localStorage.getItem(SESSION_KEY);
       let st: State | null = null;
       if (id) {
         try {
           st = await api.getState(id);
         } catch (e) {
-          if (e instanceof api.ApiError && e.unreachable) throw e;
-          id = null; // stale session id: create a new one
+          // Only a 404 means the saved session is gone; anything else (backend down, 5xx) keeps it.
+          if (!(e instanceof api.ApiError && e.status === 404)) throw e;
+          id = null;
         }
       }
       if (!id || !st) {
         id = (await api.createSession()).sessionId;
-        sessionStorage.setItem(SESSION_KEY, id);
+        localStorage.setItem(SESSION_KEY, id);
         st = await api.getState(id);
       }
       sidRef.current = id;
@@ -72,13 +78,6 @@ export default function App() {
     return () => clearInterval(t);
   }, [down, boot]);
 
-  // Health refresh (LLM spend).
-  useEffect(() => {
-    if (!sessionId) return;
-    const t = setInterval(() => api.getHealth().then(setHealth).catch(() => {}), 20000);
-    return () => clearInterval(t);
-  }, [sessionId]);
-
   const refresh = useCallback(async () => {
     const id = sidRef.current;
     if (!id) return;
@@ -87,9 +86,23 @@ export default function App() {
       setDown(false);
       api.getHealth().then(setHealth).catch(() => {});
     } catch (e) {
+      if (e instanceof api.ApiError && e.status === 404) {
+        // Session vanished (demo reset): start a fresh one.
+        localStorage.removeItem(SESSION_KEY);
+        setExtras([]);
+        await boot();
+        return;
+      }
       onError(e);
     }
-  }, [onError]);
+  }, [onError, boot]);
+
+  // Health refresh (LLM spend).
+  useEffect(() => {
+    if (!sessionId) return;
+    const t = setInterval(() => api.getHealth().then((h) => { setHealth(h); if (downRef.current) refresh(); }).catch(onError), 8000);
+    return () => clearInterval(t);
+  }, [sessionId, onError, refresh]);
 
   // Server-sent events: refetch state (debounced) and surface tool/message events.
   useEffect(() => {
@@ -126,19 +139,23 @@ export default function App() {
     <div className="app">
       <TopBar health={health} state={state} />
       {api.MOCK && <div className="banner info">დემო რეჟიმი (?mock=1): მონაცემები სატესტოა.</div>}
+      {state?.intent?.horizon === "watch" && (
+        <div className="banner info">მუდმივი დავალება: აგენტი აგრძელებს ძიებას და დადებს ფსონს, როცა შესაფერისი ლოტი გამოჩნდება.</div>
+      )}
       {down && <div className="banner error" role="alert">{DOWN_MSG}</div>}
       <main className="layout">
         {sessionId ? (
           <>
             <div className="col left">
-              <MandatePanel state={state} sessionId={sessionId} onState={onState} onError={onError} />
+              <MandatePanel state={state} sessionId={sessionId} onState={onState} onError={onError} railHint={railHint} />
               <PersonalityPanel state={state} sessionId={sessionId} onState={onState} onError={onError} />
             </div>
             <div className="col mid">
-              <Chat state={state} sessionId={sessionId} extras={extras} activity={activity} onState={onState} onReply={onReply} onError={onError} />
+              <Chat state={state} sessionId={sessionId} extras={extras} activity={activity} onState={onState} onReply={onReply} onError={onError} outbox={outbox} onBusy={setChatBusy} />
             </div>
             <div className="col right">
-              <RightTabs state={state} sessionId={sessionId} onError={onError} />
+              <RightTabs state={state} sessionId={sessionId} onError={onError} onState={onState} chatBusy={chatBusy}
+                onChat={(text) => setOutbox({ n: Date.now(), text })} onNeedMandate={() => setRailHint({ rail: "solana", n: Date.now() })} />
             </div>
           </>
         ) : (

@@ -12,14 +12,22 @@ interface Common {
   onError: (e: unknown) => void;
 }
 
-export function MandatePanel({ state, sessionId, onState, onError }: Common) {
+export function MandatePanel({ state, sessionId, onState, onError, railHint }: Common & { railHint: { rail: "solana" | "tbc"; n: number } | null }) {
   const m = state?.mandate ?? null;
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [f, setF] = useState({
     total: 20000, perLot: 8000, lots: 2, minutes: 60, landed: 40000, rail: "solana" as "solana" | "tbc",
     fuel: ["petrol", "hybrid", "diesel"], minYear: 2012,
   });
   const now = useNow();
+
+  // The payment-failed flow asks for a new Solana mandate: open the form with that rail preselected.
+  useEffect(() => {
+    if (!railHint) return;
+    setF((x) => ({ ...x, rail: railHint.rail }));
+    setEditing(true);
+  }, [railHint?.n]);
 
   const create = async () => {
     const input: MandateInput = {
@@ -29,6 +37,7 @@ export function MandatePanel({ state, sessionId, onState, onError }: Common) {
     setBusy(true);
     try {
       onState((await api.createMandate(sessionId, input)).state);
+      setEditing(false);
     } catch (e) {
       onError(e);
     } finally {
@@ -48,7 +57,7 @@ export function MandatePanel({ state, sessionId, onState, onError }: Common) {
 
   const badge = state?.modes.chain === "mock" ? <span className="badge warn">MOCK chain</span> : null;
 
-  if (m) {
+  if (m && !editing) {
     const total = baseToCents(m.totalCap);
     const left = m.expiresAt * 1000 - now;
     return (
@@ -74,7 +83,11 @@ export function MandatePanel({ state, sessionId, onState, onError }: Common) {
           <span>მოგებული ლოტები: <b className="num">{m.lotsWon} / {m.maxLots}</b></span>
           <span>{m.revoked ? <Chip tone="bad">გაუქმებულია</Chip> : left <= 0 ? <Chip tone="bad">ვადა ამოიწურა</Chip> : <>ვადა: <b><Countdown endsAt={new Date(m.expiresAt * 1000).toISOString()} /></b></>}</span>
         </div>
-        <button className="danger full" disabled={busy || m.revoked} onClick={revoke}>მანდატის გაუქმება</button>
+        {m.revoked && <div className="blockline">მანდატი გაუქმებულია. აგენტს ფსონის დადება აღარ შეუძლია.</div>}
+        <div className="row">
+          <button className="danger" disabled={busy || m.revoked} onClick={revoke}>მანდატის გაუქმება</button>
+          <button disabled={busy} onClick={() => setEditing(true)}>ახალი მანდატი / არხის შეცვლა</button>
+        </div>
       </Section>
     );
   }
@@ -82,7 +95,11 @@ export function MandatePanel({ state, sessionId, onState, onError }: Common) {
   const num = (k: keyof typeof f, v: string) => setF({ ...f, [k]: Number(v) });
   return (
     <Section title="მანდატი" right={badge}>
-      <p className="muted small">აგენტი დახარჯავს მხოლოდ ამ ლიმიტებში. ლიმიტებს ჯაჭვი ამოწმებს.</p>
+      {m ? (
+        <p className="warnline small">ახალი მანდატი ჩაანაცვლებს მოქმედს (დახარჯული თანხა და ლოტების მთვლელი ნულიდან დაიწყება). ახლა: {label(m.rail)}.</p>
+      ) : (
+        <p className="muted small">აგენტი დახარჯავს მხოლოდ ამ ლიმიტებში. ლიმიტებს ჯაჭვი ამოწმებს.</p>
+      )}
       <div className="form-grid">
         <label>მთლიანი ლიმიტი ($)<input type="number" min={0} value={f.total} onChange={(e) => num("total", e.target.value)} /></label>
         <label>მაქს. ლოტზე ($)<input type="number" min={0} value={f.perLot} onChange={(e) => num("perLot", e.target.value)} /></label>
@@ -104,7 +121,8 @@ export function MandatePanel({ state, sessionId, onState, onError }: Common) {
           </label>
         ))}
       </div>
-      <button className="primary full" disabled={busy || f.fuel.length === 0} onClick={create}>მანდატის შექმნა</button>
+      <button className="primary full" disabled={busy || f.fuel.length === 0} onClick={create}>{m ? "ახალი მანდატის შექმნა (ჩანაცვლება)" : "მანდატის შექმნა"}</button>
+      {m && <button className="full" disabled={busy} onClick={() => setEditing(false)}>გაუქმება</button>}
     </Section>
   );
 }

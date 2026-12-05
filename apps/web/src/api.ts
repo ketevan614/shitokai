@@ -1,5 +1,5 @@
 import type {
-  AuditResult, DemoAction, DraftInput, Health, MandateInput, Personality, ServerEvent, State,
+  AuditResult, DemoAction, DraftInput, Health, MandateInput, Personality, RepairPlan, RetryResult, ServerEvent, State,
 } from "./types";
 import * as mock from "./mockApi";
 
@@ -82,6 +82,14 @@ export const draftPersonality = (input: DraftInput): Promise<Personality> =>
 /** POST /personalities */
 export const savePersonality = (personality: Personality): Promise<Personality> =>
   MOCK ? mock.savePersonality(personality) : http("POST", "/personalities", { personality });
+
+/** GET /sessions/{id}/repair-plan/{lotId} */
+export const getRepairPlan = (id: string, lotId: string): Promise<RepairPlan> =>
+  MOCK ? Promise.reject(new ApiError("MOCK", "დემო რეჟიმში მიუწვდომელია")) : http("GET", `/sessions/${id}/repair-plan/${lotId}`);
+
+/** POST /sessions/{id}/orders/{orderId}/retry-payment */
+export const retryPayment = (id: string, orderId: string): Promise<{ result: RetryResult; state: State }> =>
+  MOCK ? Promise.reject(new ApiError("MOCK", "დემო რეჟიმში მიუწვდომელია")) : http("POST", `/sessions/${id}/orders/${orderId}/retry-payment`);
 
 /** GET /sessions/{id}/audit */
 export const getAudit = (id: string): Promise<AuditResult> => (MOCK ? mock.getAudit(id) : http("GET", `/sessions/${id}/audit`));

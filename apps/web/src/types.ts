@@ -42,8 +42,12 @@ export interface LotAssessment {
     extraDamageCodes: string[]; injectionSuspected: boolean; quotedSuspiciousText: string; bypassed: boolean;
   };
   damage: {
-    parts: { partCode: string; action: string; confidence: Confidence }[]; jobs: string[];
+    parts: {
+      partCode: string; action: string; confidence: Confidence; severity?: "cosmetic" | "moderate" | "severe" | "destroyed" | null;
+      evidencePhotos?: number[]; origin?: "photo" | "damage_code" | "inferred_hidden";
+    }[]; jobs: string[];
     overallConfidence: Confidence; notesKa: string; method: string;
+    photosUsed?: number; coverage?: number; uncoveredParts?: string[]; structuralSignals?: string[]; extraDamageCodes?: string[];
   };
   cost: CostBreakdown; valueCeilingUsd: number; landedCeilingUsd: number; safeCeilingUsd: number;
   blocked: boolean; blockReasons: string[];
@@ -87,7 +91,7 @@ export interface State {
   sessionId: string; personalityId: string; intent: UserIntent | null; mandate: MandateView | null;
   opportunities: Opportunity[]; assessments: Record<string, LotAssessment>;
   tracked: Tracked[]; orders: OrderRow[]; pending: Pending | null; messages: ChatMessage[];
-  llm: { model: string; mode: string; calls: number; spentUsd: number; budgetUsd: number };
+  llm: LlmStats;
   modes: { kb: string; auction: string; chain: string; llm: string };
 }
 
@@ -98,8 +102,22 @@ export interface AuditResult { entries: AuditEntry[]; ok: boolean; badSeq: numbe
 
 export interface Health {
   ok: boolean; modes: { kb: string; auction: string; chain: string; llm: string };
-  llm: { model: string; mode: string; calls: number; spentUsd: number; budgetUsd: number };
+  llm: LlmStats;
 }
+
+export interface LlmStats { model: string; utilityModel?: string; mode: string; calls: number; spentUsd: number; budgetUsd: number }
+
+export interface RepairItem {
+  code: string; kind: "part" | "labor"; action: string | null; lowGel: number; midGel: number; highGel: number;
+  kbRecords: number; priceMissing: boolean; estimated: boolean;
+}
+export interface RepairPlan {
+  lotId: string; title: string;
+  steps: { stage: string; titleKa: string; items: RepairItem[]; subtotalMidGel: number }[];
+  totalRangeGel: { low: number; mid: number; high: number }; budgetWithReserveGel: number; confidence: Confidence;
+  notSeenInPhotos: string[]; signals: string[]; checkFirst: string[];
+}
+export interface RetryResult { paid: boolean; reason?: string; explanationKa?: string; txSig?: string }
 
 export interface MandateInput {
   totalCapUsd: number; maxPerLotUsd: number; maxLots: number; expiresInMinutes: number; landedCostLimitGel: number;

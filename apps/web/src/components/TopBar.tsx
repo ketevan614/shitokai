@@ -13,16 +13,16 @@ export function TopBar({ health, state }: { health: Health | null; state: State 
       <div className="topbar-right">
         {modes && (
           <>
-            <span className="badge neutral">kb: {modes.kb}</span>
-            <span className="badge neutral">auction: {modes.auction}</span>
-            <span className={"badge " + (modes.chain === "mock" ? "warn" : "neutral")}>chain: {modes.chain}</span>
-            <span className="badge neutral">llm: {llm?.model ?? modes.llm}</span>
+            {(["kb", "auction", "chain", "llm"] as const).map((k) => (
+              <span key={k} className={"badge " + (modes[k] === "mock" ? "warn" : "neutral")} title={modes[k] === "mock" ? "მუშაობს სატესტო (mock) რეჟიმში" : ""}>{k}: {modes[k]}</span>
+            ))}
           </>
         )}
         {llm && (
-          <span className="num small">
-            LLM: {llm.calls} / {usd(llm.spentUsd * 100)} of {usd(llm.budgetUsd * 100)}
-          </span>
+          <>
+            <span className="badge neutral" title={llm.utilityModel ? "დამხმარე მოდელი: " + llm.utilityModel : ""}>მოდელი: {llm.model}</span>
+            <span className="num small">LLM: {llm.calls} გამოძახება · ${llm.spentUsd.toFixed(2)} / ${llm.budgetUsd.toFixed(2)}</span>
+          </>
         )}
       </div>
     </header>

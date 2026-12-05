@@ -236,7 +236,7 @@ class Engine:
             return False
         return not i.models or lot.model.lower() in [m.lower() for m in i.models]
 
-    async def find_opportunities(self, limit: int = 8) -> list[Opportunity]:
+    async def find_opportunities(self, limit: int = 20) -> list[Opportunity]:
         """Search inside the user's scope, assess every lot, rank by risk-adjusted expected value."""
         lots = [l for l in await self.auction.search_lots(status="open", limit=50) if self._matches_intent(l)]
         for lot in lots:
