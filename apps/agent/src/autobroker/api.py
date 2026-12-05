@@ -342,6 +342,35 @@ async def retry_payment(sid: str, order_id: str):
     return {"result": await e.retry_payment(order_id), "state": e.state()}
 
 
+# ---- lots picked by hand in the UI (the chat tools do the same through the model)
+@app.post("/api/sessions/{sid}/lots/{lot_id}/assess")
+async def assess_lot(sid: str, lot_id: str):
+    """Work out the cost and margin of one lot. Places no bid and needs no mandate."""
+    e = rt.agent(sid).e
+    await e.assess(lot_id)
+    return {"state": e.state()}
+
+
+@app.post("/api/sessions/{sid}/lots/{lot_id}/track")
+async def track_lot(sid: str, lot_id: str):
+    """Hand one lot to the selected bidding style. Every bid still passes the policy check and the mandate."""
+    e = rt.agent(sid).e
+    if not e.mandate_address:
+        raise ApiError("NO_MANDATE", "ფსონის დასადებად ჯერ მანდატი შექმენით")
+    async with e._lock:
+        result = (await e.start_bidding([lot_id]))[0]
+    return {"result": result, "state": e.state()}
+
+
+@app.post("/api/sessions/{sid}/lots/{lot_id}/stop")
+async def stop_lot(sid: str, lot_id: str):
+    e = rt.agent(sid).e
+    async with e._lock:
+        await e.stop_bidding(lot_id, "USER_STOPPED")
+    e.emit("state")
+    return {"state": e.state()}
+
+
 @app.get("/api/lots")
 async def lots():
     return [sanitize_lot(l) for l in await rt.auction.search_lots(status="open", limit=50)]

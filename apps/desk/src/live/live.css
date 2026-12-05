@@ -1,0 +1,76 @@
+/* Styles for the parts that exist only because the Desk is live: connection state, errors, the
+   agent's typing and approval cards, mandate actions, the extra lot statuses and order details. */
+
+.live-banner {
+  margin: 12px 24px 0; padding: 10px 14px; border-radius: var(--radius-sm);
+  border: 1px solid var(--warn); color: var(--warn); background: rgba(217, 180, 110, 0.08); font-size: 13px;
+}
+.live-toast {
+  position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 60;
+  display: flex; align-items: center; gap: 12px; max-width: min(560px, calc(100vw - 48px));
+  padding: 12px 14px 12px 18px; border-radius: var(--radius); font-size: 13.5px;
+  background: var(--card-raised); color: var(--ink); border: 1px solid var(--bad);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+}
+
+/* chat */
+.msg .text p { margin: 0 0 8px; }
+.msg .text p:last-child { margin-bottom: 0; }
+.msg .text ul { margin: 0 0 8px; padding-left: 18px; }
+.msg .text li { margin: 2px 0; }
+.msg .text code { font-family: var(--font-mono); font-size: 12.5px; color: var(--ink-soft); }
+.suggest { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.suggest-chip {
+  padding: 8px 14px; border-radius: var(--radius-pill); border: 1px solid var(--border);
+  background: var(--card); color: var(--ink-soft); font: inherit; font-size: 13px; cursor: pointer;
+}
+.suggest-chip:hover:not(:disabled) { color: var(--ink); border-color: var(--border-strong); }
+.suggest-chip:disabled { opacity: 0.4; cursor: not-allowed; }
+.typing { display: inline-flex; gap: 5px; padding: 6px 0; }
+.typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-soft); animation: live-dot 1.2s infinite ease-in-out; }
+.typing i:nth-child(2) { animation-delay: 0.15s; }
+.typing i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes live-dot { 0%, 80%, 100% { opacity: 0.25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+.typing-note { font-size: 12px; color: var(--ink-faint); }
+.goto-lots {
+  align-self: flex-start; margin: 10px 0 0 52px; padding: 7px 14px; border-radius: var(--radius-pill);
+  border: 1px solid var(--border); background: transparent; color: var(--ink-soft); font: inherit; font-size: 12.5px; cursor: pointer;
+}
+.goto-lots:hover { color: var(--ink); border-color: var(--border-strong); }
+
+.approval {
+  margin: 14px 0 4px 52px; padding: 16px 18px; border-radius: var(--radius);
+  border: 1px solid var(--warn); background: rgba(217, 180, 110, 0.06);
+  display: flex; flex-direction: column; gap: 10px;
+}
+.approval strong { font-size: 14.5px; color: var(--ink); }
+.approval p { margin: 0; font-size: 13px; color: var(--ink-soft); }
+.approval-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.approval-tags span { padding: 2px 10px; border-radius: var(--radius-pill); border: 1px solid var(--warn); color: var(--warn); font-size: 11.5px; }
+.approval-actions { display: flex; gap: 10px; }
+
+/* mandate popover */
+.mandate.none .pct { font-size: 15px; }
+.pop-note { margin: 10px 0 0; font-size: 12px; color: var(--ink-faint); line-height: 1.45; }
+.pop-note .mono { font-family: var(--font-mono); }
+.seg-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.seg-2 button {
+  padding: 8px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border);
+  background: transparent; color: var(--ink-soft); font: inherit; font-size: 12.5px; cursor: pointer;
+}
+.seg-2 button.on { color: var(--ink); border-color: var(--border-strong); background: var(--card-hover); }
+.btn-primary.wide, .btn-ghost.wide { width: 100%; margin-top: 12px; }
+.btn-ghost.danger { color: var(--bad); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.btn-ghost:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* candidates */
+.worker-status.s-tracking { color: var(--ink-soft); border-color: var(--border); }
+.worker-status.s-needs_approval { color: var(--warn); border-color: var(--warn); }
+.worker-status.s-won { color: var(--good); border-color: var(--good); }
+.worker-status.s-lost, .worker-status.s-walked_away { color: var(--ink-faint); }
+.worker-status.s-blocked { color: var(--bad); border-color: var(--bad); }
+.time-num.urgent { color: var(--bad); }
+.lot-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.tx-link { display: inline-block; margin-top: 8px; font-size: 12.5px; color: var(--cool); }
+.cat-add:disabled, .icon-btn-x:disabled { opacity: 0.5; cursor: wait; }
+a.rail-btn { display: grid; place-items: center; text-decoration: none; }

@@ -1,25 +1,28 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   BUILTIN_AGENTS, loadCustomAgents, saveCustomAgents, newCustomAgent,
   type Agent, type AgentStats, type BidderGraphic,
 } from "./data/agents";
-import { INITIAL_PRIORITY, LOTS, type Lot } from "./data/lots";
+import { type Lot } from "./data/lots";
 import { Bidder } from "./components/Bidder";
 import { CarArt } from "./components/CarArt";
 import {
   IconChat, IconCatalogue, IconClose, IconSend, IconCheck,
 } from "./components/icons";
+import { useAutoBroker, type Live } from "./live/useAutoBroker";
+import { fxOf, paramsFromStats, toDeskLot } from "./live/adapt";
+import { label } from "./live/labels";
+import type { LotAssessment, MandateInput, Opportunity, OrderRow, Pending, Tracked } from "./live/types";
+import "./live/live.css";
 
 type Page = "chat" | "lots";
 type LotsTab = "candidates" | "catalogue";
 
-// The seed data is priced in USD (Copart/IAA model) but the Georgian user
-// thinks in GEL.  Convert at render time with a single rate so the whole UI
-// speaks one currency.
-const USD_GEL_RATE = 2.72;
-const toGEL = (usd: number) => Math.round(usd * USD_GEL_RATE);
-const fmtGEL = (n: number) => `${n.toLocaleString()} ₾`;
-const fmtGELfromUSD = (usd: number) => fmtGEL(toGEL(usd));
+// Everything on screen is live: the chat, the strategies, the mandate, the lots and the bids all
+// come from the agent API (apps/agent) through useAutoBroker. Auction money is USD cents there;
+// the Georgian user thinks in GEL, so amounts are converted at render time with the agent's rate.
+const fmtGEL = (n: number) => `${Math.round(n).toLocaleString()} ₾`;
+const tetri = (t: number) => fmtGEL(t / 100);
 
 const T = {
   chat:        "ჩატი",
@@ -64,59 +67,77 @@ const T = {
   page:        "გვერდი",
 };
 
+/** The id a strategy has in the agent backend. */
+const pidOf = (a: Agent) => a.personalityId ?? a.bidder;
+
+const CONSIDERED_KEY = "autobroker:considered:v1";
+const loadIds = (key: string): string[] => { try { const v = JSON.parse(localStorage.getItem(key) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
+
 export default function App() {
+  const live = useAutoBroker();
+  const { state } = live;
   const [page, setPage] = useState<Page>("chat");
   const [lotsTab, setLotsTab] = useState<LotsTab>("candidates");
 
-  // Agents: built-ins + user-created customs loaded from localStorage.
+  // Strategies: the five built-in ones plus the user's own. The selected one lives in the agent.
   const [customs, setCustoms] = useState<Agent[]>(() => loadCustomAgents());
   const agents = useMemo(() => [...BUILTIN_AGENTS, ...customs], [customs]);
-  const [selectedId, setSelectedId] = useState<string>(BUILTIN_AGENTS[0].id);
-  const agent = agents.find((a) => a.id === selectedId) ?? BUILTIN_AGENTS[0];
-
-  const [candidates, setCandidates] = useState<string[]>(INITIAL_PRIORITY);
+  const agent = agents.find((a) => pidOf(a) === state?.personalityId) ?? agents.find((a) => pidOf(a) === "proxy") ?? BUILTIN_AGENTS[0];
   const [picker, setPicker] = useState<"closed" | "pick" | "create">("closed");
 
-  // Mandate: editable settings the user controls. All values in GEL.
-  const [mandateTotal, setMandateTotal] = useState<number>(55000);
-  const [maxPerLot, setMaxPerLot] = useState<number>(16000);
-  const mandateUsed = useMemo(() => {
-    // Sum of our-bids (converted to GEL) across candidates with placed bids.
-    return candidates.reduce((sum, id) => {
-      const lot = LOTS.find((l) => l.id === id); if (!lot) return sum;
-      const v = verdictFor(lot, agent);
-      return sum + (v.hasBid ? toGEL(v.ourBid) : 0);
-    }, 0);
-  }, [candidates, agent]);
+  // Lots the user added by hand before there was a mandate (assessed, no bid), and lots hidden from the list.
+  const [considered, setConsidered] = useState<string[]>(() => loadIds(CONSIDERED_KEY));
+  const [hidden, setHidden] = useState<string[]>([]);
+  useEffect(() => { try { localStorage.setItem(CONSIDERED_KEY, JSON.stringify(considered)); } catch { /* ignore */ } }, [considered]);
 
-  function addCandidate(id: string) { setCandidates((p) => p.includes(id) ? p : [...p, id]); }
-  function removeCandidate(id: string) { setCandidates((p) => p.filter((x) => x !== id)); }
-  function saveCustom(a: Agent) {
-    const next = [...customs, a];
-    setCustoms(next); saveCustomAgents(next); setSelectedId(a.id); setPicker("closed");
+  const fx = fxOf(state);
+  const lots = useMemo(() => live.lots.map((l) => toDeskLot(l, live.now)), [live.lots, live.now]);
+
+  // Candidates: what the agent bids on or watches, its own picks from the chat, and the user's picks.
+  const candidates = useMemo(() => {
+    const ids: string[] = [];
+    const add = (id: string) => { if (!ids.includes(id) && !hidden.includes(id)) ids.push(id); };
+    (state?.tracked ?? []).forEach((t) => add(t.lotId));
+    considered.filter((id) => state?.assessments[id]).forEach(add);
+    (state?.opportunities ?? []).filter((o) => !o.blocked).slice(0, 8).forEach((o) => add(o.lotId));
+    return ids;
+  }, [state, considered, hidden]);
+
+  async function addCandidate(id: string) {
+    setHidden((h) => h.filter((x) => x !== id));
+    setConsidered((p) => (p.includes(id) ? p : [...p, id]));
+    if (state?.mandate && !state.mandate.revoked) await live.track(id); else await live.assess(id);
+  }
+  async function removeCandidate(id: string) {
+    const t = state?.tracked.find((x) => x.lotId === id);
+    if (t && ACTIVE.includes(t.status)) await live.stop(id);
+    setConsidered((p) => p.filter((x) => x !== id));
+    setHidden((h) => (h.includes(id) ? h : [...h, id]));
+  }
+  async function saveCustom(a: Agent) {
+    const saved = await live.saveCustomPersonality(a.name, a.tagline, paramsFromStats(a.stats));
+    if (!saved) return;
+    const next = [...customs, { ...a, personalityId: saved.id }];
+    setCustoms(next); saveCustomAgents(next); setPicker("closed");
+    await live.selectPersonality(saved.id);
   }
 
-  const mandateProps = {
-    total: mandateTotal, used: mandateUsed, maxPerLot,
-    onTotalChange: setMandateTotal, onMaxChange: setMaxPerLot,
-  };
+  const mandate: MandateProps = { live, fx };
 
   return (
     <div className="app">
-      <Rail page={page} setPage={setPage} />
+      <Rail page={page} setPage={setPage} sessionId={live.sessionId} />
       <main className="main">
+        {live.offline && <div className="live-banner">აგენტის სერვისი არ პასუხობს (პორტი 4100). ვცდილობ თავიდან დაკავშირებას…</div>}
         {page === "chat" && (
-          <ChatPage
-            agent={agent}
-            mandate={mandateProps}
-            onOpenPicker={() => setPicker("pick")}
-          />
+          <ChatPage live={live} agent={agent} mandate={mandate} onOpenPicker={() => setPicker("pick")} onGotoLots={() => setPage("lots")} />
         )}
         {page === "lots" && (
           <LotsPage
             tab={lotsTab} setTab={setLotsTab}
+            live={live} fx={fx} lots={lots}
             agent={agent}
-            mandate={mandateProps}
+            mandate={mandate}
             candidates={candidates}
             onAdd={addCandidate} onRemove={removeCandidate}
           />
@@ -127,60 +148,99 @@ export default function App() {
         <PickerOverlay
           mode={picker}
           agents={agents}
-          selectedId={selectedId}
+          selectedId={agent.id}
           onClose={() => setPicker("closed")}
-          onPick={(id) => { setSelectedId(id); setPicker("closed"); }}
+          onPick={(id) => { const a = agents.find((x) => x.id === id); setPicker("closed"); if (a) live.selectPersonality(pidOf(a)); }}
           onGotoCreate={() => setPicker("create")}
           onSaveCustom={saveCustom}
         />
+      )}
+
+      {live.error && (
+        <div className="live-toast" role="alert">
+          <span>{live.error}</span>
+          <button className="icon-btn-x small" onClick={live.clearError} title={T.close}><IconClose /></button>
+        </div>
       )}
     </div>
   );
 }
 
-interface MandateProps {
-  total: number; used: number; maxPerLot: number;
-  onTotalChange: (v: number) => void; onMaxChange: (v: number) => void;
-}
+interface MandateProps { live: Live; fx: number }
 
 /* ================================ rail ================================ */
 
-function Rail({ page, setPage }: { page: Page; setPage: (p: Page) => void }) {
+function Rail({ page, setPage, sessionId }: { page: Page; setPage: (p: Page) => void; sessionId: string | null }) {
+  // The operator console (apps/web, port 3000) shows the same session: audit journal and demo controls.
+  const consoleUrl = sessionId ? `http://${window.location.hostname}:3000/?session=${sessionId}` : undefined;
   return (
     <aside className="rail" aria-label="Primary">
       <div className="brand" title="AutoBroker">a</div>
       <button className="rail-btn" aria-current={page === "chat"} onClick={() => setPage("chat")} title={T.chat}><IconChat /></button>
       <button className="rail-btn" aria-current={page === "lots"} onClick={() => setPage("lots")} title={T.lots}><IconCatalogue /></button>
       <div className="rail-spacer" />
+      {consoleUrl && (
+        <a className="rail-btn" href={consoleUrl} target="_blank" rel="noreferrer" title="ჟურნალი და დემო მართვა">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M5 3h10a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM7.500 7h5M7.500 10h5M7.500 13h3"/>
+          </svg>
+        </a>
+      )}
       <div className="avatar-me" title="ქეთი">კ</div>
     </aside>
   );
 }
 
 /* ============================ mandate chip ============================ */
-// Interactive: click to edit the total and the per-lot cap.  The usage number
-// is derived from the agent's currently placed bids.
+// The mandate is the on-chain spending limit. Without one the agent cannot bid; the popover
+// creates it (limits in GEL, converted to USD for the program) and can revoke it.
+
+const DEFAULT_TOTAL_GEL = 55000;
+const DEFAULT_PER_LOT_GEL = 22000;
 
 function MandateChip({ mandate }: { mandate: MandateProps }) {
+  const { live, fx } = mandate;
+  const m = live.state?.mandate ?? null;
+  const active = !!m && !m.revoked;
   const [open, setOpen] = useState(false);
-  const pct = mandate.total > 0 ? Math.min(100, Math.round((mandate.used / mandate.total) * 100)) : 0;
+  const [total, setTotal] = useState(DEFAULT_TOTAL_GEL);
+  const [perLot, setPerLot] = useState(DEFAULT_PER_LOT_GEL);
+  const [rail, setRail] = useState<"tbc" | "solana">("tbc");
+  const working = live.busy === "mandate";
+
+  // Mandate amounts are test-USDC base units: 10,000 units = 1 cent.
+  const gelOf = (units: number) => (units / 1_000_000) * fx;
+  const totalGel = active ? gelOf(m!.totalCap) : total;
+  const usedGel = active ? gelOf(m!.spent + m!.reserved) : 0;
+  const perLotGel = active ? gelOf(m!.maxPerLot) : perLot;
+  const pct = totalGel > 0 ? Math.min(100, Math.round((usedGel / totalGel) * 100)) : 0;
   const C = 2 * Math.PI * 14;
   const dash = (pct / 100) * C;
-  const free = Math.max(0, mandate.total - mandate.used);
+
+  async function create() {
+    const input: MandateInput = {
+      totalCapUsd: Math.round((total / fx) * 100), maxPerLotUsd: Math.round((perLot / fx) * 100),
+      maxLots: 2, expiresInMinutes: 60, landedCostLimitGel: Math.round(perLot * 1.85) * 100,
+      rail, allowedFuel: [], minYear: 0,
+    };
+    if (await live.createMandate(input)) setOpen(false);
+  }
 
   return (
     <div className="mandate-wrap">
-      <button className="mandate" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+      <button className={"mandate" + (active ? "" : " none")} onClick={() => setOpen((v) => !v)} aria-expanded={open}>
         <div className="meter">
           <svg viewBox="0 0 36 36">
             <circle cx="18" cy="18" r="14" className="track" />
             <circle cx="18" cy="18" r="14" className="bar" strokeDasharray={`${dash} ${C - dash}`} />
           </svg>
-          <span className="pct">{pct}%</span>
+          <span className="pct">{active ? `${pct}%` : "+"}</span>
         </div>
         <div className="amount">
           <span className="k">{T.mandate}</span>
-          <span className="v">{fmtGEL(mandate.used)}<small>/ {fmtGEL(mandate.total)}</small></span>
+          {active
+            ? <span className="v">{fmtGEL(usedGel)}<small>/ {fmtGEL(totalGel)}</small></span>
+            : <span className="v">{m?.revoked ? "გაუქმებულია" : "არ არის"}<small>შექმენი</small></span>}
         </div>
       </button>
       {open && (
@@ -191,30 +251,53 @@ function MandateChip({ mandate }: { mandate: MandateProps }) {
               <strong>{T.mandate}</strong>
               <button className="icon-btn-x small" onClick={() => setOpen(false)}><IconClose /></button>
             </div>
-            <div className="pop-row">
-              <label>{T.mandateTotal}</label>
-              <div className="dollar-input">
-                <input
-                  type="number" min={0} step={1000} value={mandate.total}
-                  onChange={(e) => mandate.onTotalChange(Math.max(0, +e.target.value))}
-                />
-                <span>₾</span>
-              </div>
-            </div>
-            <div className="pop-row">
-              <label>{T.maxPerLot}</label>
-              <div className="dollar-input">
-                <input
-                  type="number" min={0} step={500} value={mandate.maxPerLot}
-                  onChange={(e) => mandate.onMaxChange(Math.max(0, +e.target.value))}
-                />
-                <span>₾</span>
-              </div>
-            </div>
-            <div className="pop-stats">
-              <div><span className="k">{T.mandateUsed}</span><span className="v">{fmtGEL(mandate.used)}</span></div>
-              <div><span className="k">{T.mandateFree}</span><span className="v">{fmtGEL(free)}</span></div>
-            </div>
+            {active ? (
+              <>
+                <div className="pop-stats">
+                  <div><span className="k">{T.mandateTotal}</span><span className="v">{fmtGEL(totalGel)}</span></div>
+                  <div><span className="k">{T.maxPerLot}</span><span className="v">{fmtGEL(perLotGel)}</span></div>
+                  <div><span className="k">{T.mandateUsed}</span><span className="v">{fmtGEL(usedGel)}</span></div>
+                  <div><span className="k">{T.mandateFree}</span><span className="v">{fmtGEL(Math.max(0, totalGel - usedGel))}</span></div>
+                </div>
+                <p className="pop-note">
+                  {m!.rail === "tbc" ? "TBC ბარათი" : "Solana (სატესტო USDC)"} · ლოტები {m!.lotsWon}/{m!.maxLots} · <span className="mono">{m!.address.slice(0, 5)}…{m!.address.slice(-5)}</span>
+                </p>
+                <p className="pop-note">აგენტი ამ ლიმიტებს ვერ გასცდება: მათ ბლოკჩეინის პროგრამა ამოწმებს.</p>
+                <button className="btn-ghost danger wide" disabled={working} onClick={() => live.revokeMandate()}>{working ? "მიმდინარეობს…" : "მანდატის გაუქმება"}</button>
+              </>
+            ) : (
+              <>
+                <div className="pop-row">
+                  <label>{T.mandateTotal}</label>
+                  <div className="dollar-input">
+                    <input type="number" min={0} step={1000} value={total} onChange={(e) => setTotal(Math.max(0, +e.target.value))} />
+                    <span>₾</span>
+                  </div>
+                </div>
+                <div className="pop-row">
+                  <label>{T.maxPerLot}</label>
+                  <div className="dollar-input">
+                    <input type="number" min={0} step={500} value={perLot} onChange={(e) => setPerLot(Math.max(0, +e.target.value))} />
+                    <span>₾</span>
+                  </div>
+                </div>
+                <div className="pop-row">
+                  <label>გადახდის გზა</label>
+                  <div className="seg-2">
+                    <button className={rail === "tbc" ? "on" : ""} onClick={() => setRail("tbc")}>TBC ბარათი</button>
+                    <button className={rail === "solana" ? "on" : ""} onClick={() => setRail("solana")}>Solana</button>
+                  </div>
+                </div>
+                <p className="pop-note">
+                  {rail === "solana"
+                    ? "Solana: მთლიანი ლიმიტი სატესტო USDC-ით იბლოკება საფულიდან."
+                    : "ბარათი: ლიმიტები ბლოკჩეინზე იწერება, თანხა ბარათზე იბლოკება."}
+                </p>
+                <button className="btn-primary wide" disabled={working || total <= 0 || perLot <= 0 || perLot > total} onClick={create}>
+                  {working ? "იქმნება ბლოკჩეინზე…" : "მანდატის შექმნა"}
+                </button>
+              </>
+            )}
           </div>
         </>
       )}
@@ -224,35 +307,63 @@ function MandateChip({ mandate }: { mandate: MandateProps }) {
 
 /* ================================ CHAT ================================ */
 
-type ChatBlock = { who: "user" | "agent"; text: string; at: string; lot?: Lot };
+const SUGGESTIONS = ["მიპოვე Prius 20,000 ლარამდე", "მაქსიმალური მოგება მომიტანე", "15,000 ლარი მაქვს, რა არის საუკეთესო?"];
 
-function timeNow() { const d = new Date(); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; }
+function hhmm(iso: string) { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; }
 
-function greetFor(a: Agent): ChatBlock[] {
-  return [{
-    who: "agent", at: "ახლა",
-    text: `${a.name} ვარ. ${a.tagline} რომელი ლოტი ვნახოთ?`,
-  }];
+/** Minimal markdown for the agent's replies: **bold**, `code`, "- " bullets, "#" headings. */
+function inline(text: string): ReactNode[] {
+  return text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((p, i) =>
+    p.startsWith("**") && p.endsWith("**") && p.length > 4 ? <b key={i}>{p.slice(2, -2)}</b>
+      : p.startsWith("`") && p.endsWith("`") && p.length > 2 ? <code key={i}>{p.slice(1, -1)}</code> : p);
+}
+function Md({ text }: { text: string }) {
+  const out: ReactNode[] = [];
+  let items: string[] = [];
+  const flush = () => { if (items.length) out.push(<ul key={"u" + out.length}>{items.map((x, i) => <li key={i}>{inline(x)}</li>)}</ul>); items = []; };
+  text.split("\n").forEach((line) => {
+    const b = line.match(/^\s*(?:[-*•]|\d+[.)])\s+(.*)$/);
+    if (b) { items.push(b[1]); return; }
+    flush();
+    const h = line.match(/^#{1,4}\s+(.*)$/);
+    if (h) out.push(<p key={"h" + out.length}><b>{inline(h[1])}</b></p>);
+    else if (line.trim()) out.push(<p key={"p" + out.length}>{inline(line)}</p>);
+  });
+  flush();
+  return <>{out}</>;
 }
 
-function ChatPage({ agent, mandate, onOpenPicker }: { agent: Agent; mandate: MandateProps; onOpenPicker: () => void }) {
-  const [blocks, setBlocks] = useState<ChatBlock[]>(() => greetFor(agent));
+function ChatPage({ live, agent, mandate, onOpenPicker, onGotoLots }: {
+  live: Live; agent: Agent; mandate: MandateProps; onOpenPicker: () => void; onGotoLots: () => void;
+}) {
   const [text, setText] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
+  const messages = live.state?.messages ?? [];
+  const pending = live.state?.pending ?? null;
+  // The server may already list our message while the agent is still answering: don't show it twice.
+  const sending = live.sending && !(messages.length && messages[messages.length - 1].role === "user" && messages[messages.length - 1].text === live.sending) ? live.sending : null;
 
-  useEffect(() => { setBlocks(greetFor(agent)); }, [agent.id]);
-  useEffect(() => { scrollRef.current?.scrollIntoView({ behavior: "smooth" }); }, [blocks]);
+  const [waited, setWaited] = useState(0);
+  useEffect(() => {
+    if (!live.chatBusy) { setWaited(0); return; }
+    const t = setInterval(() => setWaited((w) => w + 1), 1000);
+    return () => clearInterval(t);
+  }, [live.chatBusy]);
+  useEffect(() => { scrollRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages.length, sending, live.chatBusy, pending?.askId]);
 
-  function send() {
-    const body = text.trim(); if (!body) return;
-    const at = timeNow();
-    setBlocks((b) => [
-      ...b,
-      { who: "user", text: body, at },
-      { who: "agent", at, text: autoReply(agent, body) },
-    ]);
+  function send(body = text) {
+    if (!body.trim() || live.chatBusy || !live.ready) return;
     setText("");
+    live.chat(body);
   }
+
+  const agentLine = (at: string) => (
+    <div className="who-line">
+      <strong>{agent.name}</strong>
+      <span className="role-tag">{agent.role}</span>
+      <span className="time">{at}</span>
+    </div>
+  );
 
   return (
     <div className="page chat-page">
@@ -263,23 +374,47 @@ function ChatPage({ agent, mandate, onOpenPicker }: { agent: Agent; mandate: Man
 
       <div className="chat-wrap">
         <div className="chat-rail">
-          {blocks.map((m, i) => (
-            <div key={i} className={"msg " + m.who}>
-              {m.who === "agent"
+          <div className="msg agent">
+            <div className="msg-avatar"><Bidder id={agent.bidder} size={36} /></div>
+            <div className="who">
+              {agentLine("")}
+              <div className="text">{agent.name} ვარ. {agent.tagline} რა მანქანა მოვძებნო?</div>
+              {messages.length === 0 && !sending && (
+                <div className="suggest">
+                  {SUGGESTIONS.map((s) => <button key={s} className="suggest-chip" disabled={live.chatBusy || !live.ready} onClick={() => send(s)}>{s}</button>)}
+                </div>
+              )}
+            </div>
+          </div>
+          {messages.map((m, i) => (
+            <div key={i} className={"msg " + (m.role === "user" ? "user" : "agent")}>
+              {m.role === "assistant"
                 ? <div className="msg-avatar"><Bidder id={agent.bidder} size={36} /></div>
                 : <div className="me-dot">კ</div>}
               <div className="who">
-                {m.who === "agent" && (
-                  <div className="who-line">
-                    <strong>{agent.name}</strong>
-                    <span className="role-tag">{agent.role}</span>
-                    <span className="time">{m.at}</span>
-                  </div>
-                )}
-                <div className="text">{m.text}</div>
+                {m.role === "assistant" && agentLine(hhmm(m.at))}
+                <div className="text">{m.role === "assistant" ? <Md text={m.text} /> : m.text}</div>
               </div>
             </div>
           ))}
+          {sending && (
+            <div className="msg user"><div className="me-dot">კ</div><div className="who"><div className="text">{sending}</div></div></div>
+          )}
+          {live.chatBusy && (
+            <div className="msg agent">
+              <div className="msg-avatar"><Bidder id={agent.bidder} size={36} /></div>
+              <div className="who">
+                <div className="typing"><i /><i /><i /></div>
+                <div className="typing-note">
+                  {live.activity ?? "ვფიქრობ"}… {waited} წმ{waited > 8 ? " (პასუხს შეიძლება 20-40 წამი დასჭირდეს)" : ""}
+                </div>
+              </div>
+            </div>
+          )}
+          {pending && <ApprovalCard p={pending} busy={live.chatBusy} onAnswer={(c) => live.answer(pending.askId, c)} />}
+          {(live.state?.tracked.length ?? 0) > 0 && !live.chatBusy && (
+            <button className="goto-lots" onClick={onGotoLots}>{T.candidates}: {live.state!.tracked.length} ლოტი →</button>
+          )}
           <div ref={scrollRef} />
         </div>
 
@@ -292,13 +427,7 @@ function ChatPage({ agent, mandate, onOpenPicker }: { agent: Agent; mandate: Man
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
             />
-            <button
-              className="send-fab"
-              onClick={send}
-              disabled={!text.trim()}
-              aria-label={T.send}
-              title={T.send}
-            >
+            <button className="send-fab" onClick={() => send()} disabled={!text.trim() || live.chatBusy || !live.ready} aria-label={T.send} title={T.send}>
               <IconSend />
             </button>
           </div>
@@ -309,12 +438,27 @@ function ChatPage({ agent, mandate, onOpenPicker }: { agent: Agent; mandate: Man
   );
 }
 
-function autoReply(a: Agent, body: string): string {
-  if (/ფსონი|ბიდი|ვიყიდო|აუქციონ/i.test(body))
-    return `ჩართული ვარ. ${a.tagline} კანდიდატებში ნახე რას ვმუშაობ ახლა.`;
-  if (/ფასი|ღირს|შეკეთ/i.test(body))
-    return "ვანგარიშობ. 14,000 ლარიანი ლოტი საქართველოში ხშირად 22,000-დან 28,000 ლარად გადაიყიდება. ეს ითვლის გადასახადს, ტრანსპორტს და შეკეთებას.";
-  return `მივიღე. ${a.name} სტრატეგიით ვანგარიშებ.`;
+/** The agent stops and asks before a bid that needs the user's consent (over a limit, low confidence). */
+function ApprovalCard({ p, busy, onAnswer }: { p: Pending; busy: boolean; onAnswer: (c: "approve" | "decline") => void }) {
+  const c = p.decision?.cost;
+  return (
+    <div className="approval">
+      <strong>{p.questionKa}</strong>
+      {p.reasons.length > 0 && <div className="approval-tags">{p.reasons.map((r) => <span key={r}>{label(r)}</span>)}</div>}
+      {p.decision?.explanationKa && <p>{p.decision.explanationKa}</p>}
+      {c && (
+        <div className="result-grid">
+          <div><span className="k">სრული ღირებულება</span><span className="v">{tetri(c.totalGel)}</span></div>
+          <div><span className="k">გაყიდვის ფასი</span><span className="v">{tetri(c.resaleEstimateGel.mid)}</span></div>
+          <div><span className="k">მოგება</span><span className="v accent">{tetri(c.marginGel)}</span></div>
+        </div>
+      )}
+      <div className="approval-actions">
+        <button className="btn-primary" disabled={busy} onClick={() => onAnswer("approve")}>{p.needsCosign ? "დადასტურება და ხელმოწერა" : "დადასტურება"}</button>
+        <button className="btn-ghost" disabled={busy} onClick={() => onAnswer("decline")}>უარყოფა</button>
+      </div>
+    </div>
+  );
 }
 
 /* ============================ agent badge ============================ */
@@ -503,9 +647,10 @@ function StatSlider({ label, value, onChange }: { label: string; value: number; 
 /* ================================ LOTS ================================ */
 
 function LotsPage({
-  tab, setTab, agent, mandate, candidates, onAdd, onRemove,
+  tab, setTab, live, fx, lots, agent, mandate, candidates, onAdd, onRemove,
 }: {
   tab: LotsTab; setTab: (t: LotsTab) => void;
+  live: Live; fx: number; lots: Lot[];
   agent: Agent;
   mandate: MandateProps;
   candidates: string[];
@@ -536,173 +681,95 @@ function LotsPage({
             {T.candidates} <span className="count">{candidates.length}</span>
           </button>
           <button className={"subtab" + (tab === "catalogue" ? " on" : "")} onClick={() => setTab("catalogue")}>
-            {T.catalogue} <span className="count">{LOTS.length}</span>
+            {T.catalogue} <span className="count">{lots.length}</span>
           </button>
         </div>
         <MandateChip mandate={mandate} />
       </header>
 
       {tab === "candidates"
-        ? <CandidatesList agent={agent} candidates={candidates} onRemove={onRemove} />
-        : <Catalogue candidates={candidates} onAdd={onAdd} onRemove={onRemove} />}
+        ? <CandidatesList live={live} fx={fx} lots={lots} agent={agent} candidates={candidates} onRemove={onRemove} />
+        : <Catalogue live={live} fx={fx} lots={lots} candidates={candidates} onAdd={onAdd} onRemove={onRemove} />}
     </div>
   );
 }
 
 /* --------------------------- candidates list --------------------------- */
-// What the AI is considering.  Some lots the AI has placed a bid on, others it
-// is still watching.  Each row shows the AI's judgement, current bid, our bid
-// if any, the ceiling the AI will go to, and the time remaining.
+// What the agent is working on. Each row is a real lot with the agent's own numbers: the market
+// bid, our bid, the highest bid the agent will place, the time left, and where the lot stands.
 
-type LotStatus = "leading" | "bidding" | "outbid" | "watching" | "ended";
+type LotStatus =
+  | "leading" | "bidding" | "outbid" | "tracking" | "needs_approval" | "watching"
+  | "won" | "lost" | "walked_away" | "blocked";
+
+const ACTIVE: Tracked["status"][] = ["watching", "leading", "outbid"];
 
 const STATUS_PILL: Record<LotStatus, string> = {
   leading:  T.status.leading,
   bidding:  T.status.bidding,
   outbid:   T.status.outbid,
-  watching: T.status.watching,
-  ended:    T.status.ended,
+  tracking: "ვადევნებ თვალს",      // handed to the agent, no bid placed yet
+  needs_approval: "ელოდება დასტურს",
+  watching: T.status.watching,       // a candidate: assessed, not handed to the agent
+  won:      "მოგებულია",
+  lost:     "სხვამ მოიგო",
+  walked_away: "გამოვტოვე",
+  blocked:  "დაბლოკილია",
 };
 
-interface Verdict {
-  status: LotStatus;
-  hasBid: boolean;
-  ourBid: number;
-  ceiling: number;
-  judgement: string;
+function statusOf(t: Tracked | undefined): LotStatus {
+  if (!t) return "watching";
+  if (t.status === "watching") return t.ourBidUsd > 0 ? "bidding" : "tracking";
+  return t.status;
 }
 
-// Full reasoning block, shown when the user expands a candidate row.  Numbers
-// are rough estimates so the user can see how the AI arrived at its ceiling.
-export interface Reasoning {
-  why: string;
-  repairGEL: number;
-  logisticsGEL: number;
-  purchaseGEL: number;
-  totalCostGEL: number;
-  marketSellGEL: number;
-  marginGEL: number;
-  marginPct: number;
-  risks: string;
+interface Row {
+  id: string; lot: Lot; status: LotStatus;
+  t?: Tracked; a?: LotAssessment; o?: Opportunity; order?: OrderRow;
 }
 
-const USD_TO_GEL = 2.72;
-const REPAIR_GEL: Record<Lot["damage"], number> = {
-  minor:      1200,
-  rear:       2400,
-  side_l:     2800,
-  side_r:     2800,
-  front:      4200,
-  hail:       1800,
-  rollover:   9500,
-  mechanical: 5200,
+const PAYMENT_KA: Record<string, string> = {
+  none: "ელოდება გადახდას", verifying: "მოწმდება", capturing: "ბარათიდან იჭრება", succeeded: "გადახდილია", failed: "ვერ გადაიხადა",
 };
-const MARKET_GEL: Record<Lot["body"], number> = {
-  sedan:     26000,
-  hatchback: 24000,
-  suv:       34000,
+const ORDER_KA: Record<string, string> = {
+  awaiting_payment: "ელოდება გადახდას", paid: "გადახდილია", cancelled_unpaid: "გაუქმდა (არ გადახდილა)",
+  partially_refunded: "ნაწილი დაბრუნდა", refunded: "თანხა დაბრუნდა",
 };
-const DAMAGE_RISK: Record<Lot["damage"], string> = {
-  minor:      "დაბალი რისკი. მცირე ხარჯი, სწრაფი გადაყიდვა.",
-  rear:       "დაბალი რისკი. უკანა ბამპერის რემონტი ჩვეულებრივია.",
-  side_l:     "საშუალო რისკი. კარის მექანიზმი შესამოწმებელია.",
-  side_r:     "საშუალო რისკი. კარის მექანიზმი შესამოწმებელია.",
-  front:      "საშუალო რისკი. თუ შასი დაზიანებულია, შეკეთება უფრო ძვირია.",
-  hail:       "მინიმალური რისკი. კოსმეტიკური სამუშაო, შეუმჩნეველი თუ კარგად აღდგა.",
-  rollover:   "მაღალი რისკი. შასი და სახურავი სერიოზულად შესამოწმებელია.",
-  mechanical: "მაღალი რისკი. პრობლემის ნამდვილი მასშტაბი დიაგნოსტიკამდე უცნობია.",
+const DELIVERY_KA: Record<string, string> = {
+  not_started: "ჯერ არ დაწყებულა", at_yard: "აშშ-ის ეზოშია", shipped: "გზაშია", in_poti: "ფოთშია", delivered: "ჩამოვიდა",
 };
-const AGENT_WHY: Record<BidderGraphic, string> = {
-  sniper:       "ვიცდი ბოლო წამებამდე. მეტოქეების უმრავლესობა ადრე წყდება. ჩემი ფსონი ბოლო 10 წამში შევა.",
-  aggressive:   "ადრე ვაწვები, რომ მეტოქემ იცოდეს, რომ ფასს ავწევთ. ბევრი ფსონით ლოტი ხშირად ჩვენი რჩება.",
-  conservative: "მხოლოდ იმ შემთხვევაში ვდებ ფსონს, თუ მარჟა მკაფიოა. ჭერს აუცილებლად დავიცავ.",
-  proxy:        "ეს ლოტი ერთი ვარიანტია ბევრიდან. პატარა ფსონით ვიკავებ ადგილს, ვუყურებ რამდენიმე სხვას პარალელურად.",
-  strategist:   "ფასების ისტორიული მონაცემები მიუთითებს, რომ ეს მოდელი ამ წელს სტაბილურად იყიდება საქართველოში.",
-  custom:       "შენი აწყობილი აგრესიით, მოთმინებით და რისკით ვმუშაობ. პარამეტრების ცვლილება შედეგს ცვლის.",
+const REASON_KA: Record<string, string> = {
+  PRICE_ABOVE_CAP: "ფასი ჩემს მაქსიმუმს გასცდა", USER_STOPPED: "თქვენ გააჩერეთ", USER_DECLINED: "თქვენ უარი თქვით",
+  OUTBID: "სხვამ მეტი გადაიხადა", BID_REJECTED_AT_CLOSE: "ფსონი დახურვისას არ ჩაითვალა",
 };
 
-export function reasoningFor(lot: Lot, agent: Agent, verdict: Verdict): Reasoning {
-  const purchaseGEL  = Math.round(verdict.ceiling * USD_TO_GEL);
-  const logisticsGEL = Math.round(verdict.ceiling * USD_TO_GEL * 0.28);
-  const repairGEL    = REPAIR_GEL[lot.damage];
-  const totalCostGEL = purchaseGEL + logisticsGEL + repairGEL;
-  const marketSellGEL = MARKET_GEL[lot.body] - (lot.year < 2018 ? 4000 : 0);
-  const marginGEL = marketSellGEL - totalCostGEL;
-  const marginPct = Math.max(0, Math.round((marginGEL / totalCostGEL) * 100));
-  const why = `${AGENT_WHY[agent.bidder]} ${lot.year} წლის ${lot.make} ${lot.model}, ${(lot.km / 1000).toFixed(0)} ათასი კმ-ით, ${lot.damageLabel.toLowerCase()}, შეფასებული საცალო ფასი ${marketSellGEL.toLocaleString()} ლარი.`;
-  return {
-    why,
-    repairGEL, logisticsGEL, purchaseGEL, totalCostGEL,
-    marketSellGEL, marginGEL, marginPct,
-    risks: DAMAGE_RISK[lot.damage],
-  };
+/** One sentence under the title: what the agent makes of this lot right now. */
+function judgementOf(r: Row): string {
+  if (r.a?.blocked) return "ამ ლოტს არ ვეხები: " + r.a.blockReasons.map(label).join(", ") + ".";
+  if (r.t && ["lost", "walked_away", "blocked"].includes(r.t.status) && r.t.lastReason) return (REASON_KA[r.t.lastReason] ?? label(r.t.lastReason)) + ".";
+  if (r.status === "won") return "ლოტი ჩვენია." + (r.order ? ` ${ORDER_KA[r.order.status] ?? r.order.status}.` : "");
+  if (r.a) return `მოსალოდნელი მოგება ${tetri(r.a.cost.marginGel)}, სანდოობა: ${label(r.a.cost.confidence).toLowerCase()}.`;
+  return "ჯერ არ შემიფასებია.";
 }
 
-function hash(s: string): number {
-  let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
-  return Math.abs(h);
-}
-
-const DAMAGE_NOTE: Record<Lot["damage"], string> = {
-  front:      "ფრონტ რემონტი. ბაზრის ფასის ქვემოთ.",
-  rear:       "უკანა ბამპერი. მარტივი შეკეთება.",
-  side_l:     "მარცხენა მხარე. საშუალო ღირებულება.",
-  side_r:     "მარჯვენა მხარე. საშუალო ღირებულება.",
-  rollover:   "გადაბრუნებული. რისკია, მაგრამ ფასი ძალიან დაბალია.",
-  hail:       "სეტყვა. კოსმეტიკური. მაღალი მარჟა.",
-  mechanical: "მექანიკური პრობლემა. შემოწმება სჭირდება.",
-  minor:      "მცირე დაზიანება. სწრაფი გადასაყიდი.",
-};
-
-const AGENT_NOTE: Record<BidderGraphic, string> = {
-  sniper:       "ბოლო წამებზე შევდივარ.",
-  aggressive:   "ადრე ვაწვები, რომ მეტოქე დატოვოს.",
-  conservative: "მხოლოდ თუ მარჟა საიმედოა.",
-  proxy:        "პარალელურად სხვა ლოტებზეც ვმუშაობ.",
-  strategist:   "მონაცემები შევამოწმე. აზრი აქვს.",
-  custom:       "შენი აწყობილი წესებით ვმუშაობ.",
-};
-
-export function verdictFor(lot: Lot, agent: Agent): Verdict {
-  const h = hash(lot.id + agent.id);
-  const hasBid = (h % 3) !== 0;   // ~2/3 of candidates have a bid placed
-
-  // Ceiling: what the AI would pay, driven by risk and the rival ceiling.
-  // Never below the current market plus a small buffer.
-  const base = Math.round(lot.ceiling * (0.78 + agent.stats.risk * 0.06));
-  const ceiling = Math.max(base, Math.round(lot.bid * 1.12));
-
-  let status: LotStatus = "watching";
-  let ourBid = 0;
-  if (lot.endsInSec <= 0) {
-    status = "ended";
-  } else if (hasBid) {
-    const r = (h >> 3) % 4;
-    if (r === 0 && agent.stats.aggression >= 3) {
-      status = "leading";
-      ourBid = lot.bid;                                   // we are the top bidder
-    } else if (r === 1) {
-      status = "outbid";
-      ourBid = Math.max(0, lot.bid - lot.minIncrement * 2); // we had the top, someone passed us
-    } else {
-      status = "bidding";
-      ourBid = lot.bid;                                   // currently matching the market
-    }
-  }
-
-  const judgement = `${DAMAGE_NOTE[lot.damage]} ${AGENT_NOTE[agent.bidder]}`;
-  return { status, hasBid, ourBid, ceiling, judgement };
-}
-
-function CandidatesList({ agent, candidates, onRemove }: {
-  agent: Agent; candidates: string[]; onRemove: (id: string) => void;
+function CandidatesList({ live, fx, lots, agent, candidates, onRemove }: {
+  live: Live; fx: number; lots: Lot[]; agent: Agent; candidates: string[]; onRemove: (id: string) => void;
 }) {
-  const rank: Record<LotStatus, number> = { leading: 0, bidding: 1, outbid: 2, watching: 3, ended: 4 };
-  const rows = candidates
-    .map((id) => LOTS.find((l) => l.id === id))
-    .filter((x): x is Lot => !!x)
-    .map((lot) => ({ lot, v: verdictFor(lot, agent) }))
-    .sort((a, b) => rank[a.v.status] - rank[b.v.status]);
+  const state = live.state;
+  const rank: Record<LotStatus, number> = {
+    needs_approval: 0, leading: 1, bidding: 2, outbid: 3, tracking: 4, won: 5, watching: 6, lost: 7, walked_away: 8, blocked: 9,
+  };
+  const rows: Row[] = candidates
+    .map((id): Row | null => {
+      const a = state?.assessments[id];
+      // A lot that has closed is no longer in the catalogue; the assessment still has it.
+      const lot = lots.find((l) => l.id === id) ?? (a ? toDeskLot({ ...a.lot, status: "closed" }, live.now) : null);
+      if (!lot) return null;
+      const t = state?.tracked.find((x) => x.lotId === id);
+      return { id, lot, a, t, status: statusOf(t), o: state?.opportunities.find((x) => x.lotId === id), order: state?.orders.find((x) => x.lotId === id) };
+    })
+    .filter((x): x is Row => !!x)
+    .sort((x, y) => rank[x.status] - rank[y.status]);
 
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   function toggle(id: string) {
@@ -717,19 +784,24 @@ function CandidatesList({ agent, candidates, onRemove }: {
     return (
       <div className="empty">
         <p>კანდიდატები ჯერ არ არის.</p>
-        <p className="hint">კატალოგიდან ჩამოიტანე ან დააჭირე პლუსს.</p>
+        <p className="hint">ჩატში მითხარი რა მანქანა გინდა, ან კატალოგიდან ჩამოიტანე და დააჭირე პლუსს.</p>
       </div>
     );
   }
 
+  const gelUsd = (cents: number) => fmtGEL((cents / 100) * fx);
+
   return (
     <div className="candidates-list">
-      {rows.map(({ lot, v }, i) => {
-        const isOpen = expanded.has(lot.id);
-        const working = v.status === "leading" || v.status === "bidding";
+      {rows.map((r, i) => {
+        const { lot, t } = r;
+        const isOpen = expanded.has(r.id);
+        const working = r.status === "leading" || r.status === "bidding" || r.status === "tracking";
+        const ceiling = t?.maxBidUsd || r.o?.maxBidUsd || r.a?.safeCeilingUsd || 0;
+        const market = t && lot.endsInSec <= 0 ? t.currentBidUsd / 100 : lot.bid;
         return (
           <article
-            key={lot.id}
+            key={r.id}
             className={"cand-row" + (isOpen ? " open" : "") + (working ? " working" : "")}
             style={{ animationDelay: `${i * 40}ms` }}
           >
@@ -748,14 +820,14 @@ function CandidatesList({ agent, candidates, onRemove }: {
                 <div className="cand-title">
                   <strong>{lot.make} {lot.model}</strong>
                   <span className="yr">{lot.year}</span>
-                  <span className={"worker-status s-" + v.status}>{STATUS_PILL[v.status]}</span>
+                  <span className={"worker-status s-" + r.status}>{STATUS_PILL[r.status]}</span>
                 </div>
                 <div className="cand-meta">
                   {lot.damageLabel} · {(lot.km / 1000).toFixed(0)}k კმ · {lot.location}
                 </div>
                 <div className="cand-verdict">
                   <div className="verdict-text">
-                    <strong>{agent.name}</strong> {T.thinks}: {v.judgement}
+                    <strong>{agent.name}</strong> {T.thinks}: {judgementOf(r)}
                   </div>
                 </div>
               </div>
@@ -763,22 +835,22 @@ function CandidatesList({ agent, candidates, onRemove }: {
               <div className="cand-money">
                 <div className="money-row">
                   <span className="k">{T.bidMarket}</span>
-                  <span className="v">{fmtGELfromUSD(lot.bid)}</span>
+                  <span className="v">{fmtGEL(market * fx)}</span>
                 </div>
                 <div className="money-row">
                   <span className="k">{T.bidOurs}</span>
-                  <span className={"v " + (v.hasBid ? "" : "muted")}>
-                    {v.hasBid ? fmtGELfromUSD(v.ourBid) : T.bidNone}
+                  <span className={"v " + (t?.ourBidUsd ? "" : "muted")}>
+                    {t?.ourBidUsd ? gelUsd(t.ourBidUsd) : T.bidNone}
                   </span>
                 </div>
                 <div className="money-row">
                   <span className="k">{T.bidCeiling}</span>
-                  <span className="v soft">{fmtGELfromUSD(v.ceiling)}</span>
+                  <span className="v soft">{ceiling ? gelUsd(ceiling) : "—"}</span>
                 </div>
               </div>
 
               <div className="cand-time">
-                <div className="time-num">{lot.endsLabel}</div>
+                <div className={"time-num" + (lot.endsInSec > 0 && lot.endsInSec < 30 ? " urgent" : "")}>{lot.endsLabel}</div>
                 <div className="time-lbl">{T.timeLeft}</div>
               </div>
 
@@ -786,17 +858,17 @@ function CandidatesList({ agent, candidates, onRemove }: {
                 <button
                   className={"chev-btn" + (isOpen ? " open" : "")}
                   title={isOpen ? "დახურვა" : "ვრცლად"}
-                  onClick={() => toggle(lot.id)}
+                  onClick={() => toggle(r.id)}
                 >
                   <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M3 5l4 4 4-4"/>
                   </svg>
                 </button>
-                <button className="icon-btn-x" title={T.remove} onClick={() => onRemove(lot.id)}><IconClose /></button>
+                <button className="icon-btn-x" title={T.remove} disabled={live.busy === "lot:" + r.id} onClick={() => onRemove(r.id)}><IconClose /></button>
               </div>
             </div>
 
-            {isOpen && <ReasoningPanel lot={lot} agent={agent} verdict={v} />}
+            {isOpen && <ReasoningPanel row={r} live={live} fx={fx} />}
           </article>
         );
       })}
@@ -804,16 +876,46 @@ function CandidatesList({ agent, candidates, onRemove }: {
   );
 }
 
-function ReasoningPanel({ lot, agent, verdict }: { lot: Lot; agent: Agent; verdict: Verdict }) {
-  const r = reasoningFor(lot, agent, verdict);
+/** The agent's own working for one lot: what it saw, what every step costs, what is left. */
+function ReasoningPanel({ row, live, fx }: { row: Row; live: Live; fx: number }) {
+  const { lot, a, t, order } = row;
+  const state = live.state;
+  const hasMandate = !!state?.mandate && !state.mandate.revoked;
+  const busy = live.busy === "lot:" + row.id;
+  const active = !!t && ACTIVE.includes(t.status);
+  const open = lot.endsInSec > 0;
+  const usdGel = (cents: number) => fmtGEL((cents / 100) * fx);
+
+  const risks: string[] = [];
+  if (a) {
+    if (a.firewall.injectionSuspected) risks.push("გამყიდველის აღწერაში ჩემთვის განკუთვნილი ბრძანება იყო. ტექსტი უგულებელვყავი.");
+    if (a.firewall.airbagsDeployed) risks.push("უსაფრთხოების ბალიშები გახსნილია.");
+    if (a.firewall.floodMentioned) risks.push("აღწერაში წყალდიდობაა ნახსენები.");
+    if (a.firewall.runsAndDrives === false) risks.push("მანქანა არ მოძრაობს.");
+    if (a.firewall.keysPresent === false) risks.push("გასაღები არ არის.");
+    (a.damage.structuralSignals ?? []).forEach((s) => risks.push(label(s)));
+    a.blockReasons.forEach((b) => risks.push(label(b)));
+    risks.push(`შეფასების სანდოობა: ${label(a.cost.confidence).toLowerCase()}.`);
+  }
+  (row.o?.riskFlags ?? []).forEach((f) => { const x = label(f); if (!risks.includes(x)) risks.push(x); });
+
   return (
     <div className="reasoning">
       <div className="reasoning-col">
-        <div className="reasoning-head">რატომ ეს ლოტი</div>
-        <p className="reasoning-text">{r.why}</p>
+        <div className="reasoning-head">რა ვნახე</div>
+        <p className="reasoning-text">{a?.damage.notesKa || "ეს ლოტი ჯერ არ შემიფასებია."}</p>
+        {a && a.damage.parts.length > 0 && (
+          <p className="reasoning-text soft">
+            {a.damage.parts.map((p) => `${label(p.partCode)} (${label(p.action).toLowerCase()})`).join(", ")}
+          </p>
+        )}
 
-        <div className="reasoning-head small">რისკი</div>
-        <p className="reasoning-text soft">{r.risks}</p>
+        {risks.length > 0 && (
+          <>
+            <div className="reasoning-head small">რისკი</div>
+            {risks.map((x, i) => <p key={i} className="reasoning-text soft">{x}</p>)}
+          </>
+        )}
 
         {lot.sellerDescription && (
           <>
@@ -821,23 +923,62 @@ function ReasoningPanel({ lot, agent, verdict }: { lot: Lot; agent: Agent; verdi
             <p className="reasoning-text soft">{lot.sellerDescription}</p>
           </>
         )}
+
+        <div className="lot-actions">
+          {!active && open && !a?.blocked && row.status !== "won" && (
+            <button className="btn-primary" disabled={busy || !hasMandate} onClick={() => live.track(row.id)} title={hasMandate ? "" : "ჯერ მანდატი შექმენით"}>
+              {busy ? "მიმდინარეობს…" : hasMandate ? "ფსონების დაწყება" : "ფსონისთვის საჭიროა მანდატი"}
+            </button>
+          )}
+          {active && <button className="btn-ghost" disabled={busy} onClick={() => live.stop(row.id)}>{busy ? "მიმდინარეობს…" : "შეჩერება"}</button>}
+          {!a && <button className="btn-ghost" disabled={busy} onClick={() => live.assess(row.id)}>შეფასება</button>}
+        </div>
       </div>
 
       <div className="reasoning-col">
-        <div className="reasoning-head">ხარჯები ლარში</div>
-        <div className="cost-table">
-          <div className="cost-row"><span>ყიდვა მაქსიმუმზე</span><span>{r.purchaseGEL.toLocaleString()} ₾</span></div>
-          <div className="cost-row"><span>ტრანსპორტი და განბაჟება</span><span>{r.logisticsGEL.toLocaleString()} ₾</span></div>
-          <div className="cost-row"><span>სავარაუდო შეკეთება</span><span>{r.repairGEL.toLocaleString()} ₾</span></div>
-          <div className="cost-row total"><span>ჯამი</span><span>{r.totalCostGEL.toLocaleString()} ₾</span></div>
-        </div>
+        {a ? (
+          <>
+            <div className="reasoning-head">ხარჯები ლარში</div>
+            <div className="cost-table">
+              <div className="cost-row"><span>ფსონი</span><span>{usdGel(a.cost.bidUsd)}</span></div>
+              <div className="cost-row"><span>აუქციონის საკომისიო</span><span>{usdGel(a.cost.auctionFeeUsd)}</span></div>
+              <div className="cost-row"><span>ტრანსპორტი (აშშ და ზღვა)</span><span>{usdGel(a.cost.usTransportUsd + a.cost.oceanFreightUsd)}</span></div>
+              <div className="cost-row"><span>განბაჟება</span><span>{tetri(a.cost.customsGel)}</span></div>
+              <div className="cost-row"><span>სავარაუდო შეკეთება</span><span>{tetri(a.cost.repairGel)}</span></div>
+              <div className="cost-row"><span>მომსახურება</span><span>{tetri(a.cost.serviceFeeGel)}</span></div>
+              <div className="cost-row total"><span>ჯამი</span><span>{tetri(a.cost.totalGel)}</span></div>
+            </div>
 
-        <div className="reasoning-head">შედეგი</div>
-        <div className="result-grid">
-          <div><span className="k">საცალო ფასი</span><span className="v">{r.marketSellGEL.toLocaleString()} ₾</span></div>
-          <div><span className="k">მოგება</span><span className="v accent">{r.marginGEL.toLocaleString()} ₾</span></div>
-          <div><span className="k">მარჟა</span><span className="v accent">{r.marginPct}%</span></div>
-        </div>
+            <div className="reasoning-head">შედეგი</div>
+            <div className="result-grid">
+              <div><span className="k">გაყიდვის ფასი</span><span className="v">{tetri(a.cost.resaleEstimateGel.mid)}</span></div>
+              <div><span className="k">მოგება</span><span className="v accent">{tetri(a.cost.marginGel)}</span></div>
+              <div><span className="k">მარჟა</span><span className="v accent">{a.cost.totalGel > 0 ? Math.round((a.cost.marginGel / a.cost.totalGel) * 100) : 0}%</span></div>
+            </div>
+          </>
+        ) : (
+          <p className="reasoning-text soft">ხარჯები გამოჩნდება შეფასების შემდეგ.</p>
+        )}
+
+        {order && (
+          <>
+            <div className="reasoning-head">შეკვეთა {order.orderId}</div>
+            <div className="cost-table">
+              <div className="cost-row"><span>ინვოისი</span><span>{usdGel(order.totalUsd)}</span></div>
+              <div className="cost-row"><span>გადახდა</span><span>{PAYMENT_KA[order.paymentStatus] ?? order.paymentStatus}</span></div>
+              <div className="cost-row"><span>სტატუსი</span><span>{ORDER_KA[order.status] ?? order.status}</span></div>
+              <div className="cost-row"><span>მიწოდება</span><span>{DELIVERY_KA[order.deliveryStage] ?? order.deliveryStage}</span></div>
+            </div>
+            {order.settleTxSig && !order.settleTxSig.startsWith("mock_") && (
+              <a className="tx-link" href={`https://explorer.solana.com/tx/${order.settleTxSig}?cluster=devnet`} target="_blank" rel="noreferrer">გადახდის ტრანზაქცია Solana-ზე ↗</a>
+            )}
+            {order.status === "awaiting_payment" && order.paymentStatus === "failed" && (
+              <div className="lot-actions">
+                <button className="btn-primary" disabled={live.busy === "order:" + order.orderId} onClick={() => live.retryPayment(order.orderId)}>გადახდის გამეორება</button>
+              </div>
+            )}
+          </>
+        )}
       </div>
     </div>
   );
@@ -848,21 +989,28 @@ function bodyKey(l: Lot): "Sedan" | "SUV" | "Hatchback" {
 }
 
 /* ----------------------------- catalogue ----------------------------- */
+// The open lots at the auction, with live prices and timers.
 
 const PAGE_SIZE = 6;
 
-function Catalogue({ candidates, onAdd, onRemove }: {
-  candidates: string[]; onAdd: (id: string) => void; onRemove: (id: string) => void;
+function Catalogue({ live, fx, lots, candidates, onAdd, onRemove }: {
+  live: Live; fx: number; lots: Lot[]; candidates: string[]; onAdd: (id: string) => void; onRemove: (id: string) => void;
 }) {
   const [page, setPage] = useState(0);
-  const pageCount = Math.max(1, Math.ceil(LOTS.length / PAGE_SIZE));
-  const pageLots = LOTS.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE);
+  const pageCount = Math.max(1, Math.ceil(lots.length / PAGE_SIZE));
+  const shown = Math.min(page, pageCount - 1);
+  const pageLots = lots.slice(shown * PAGE_SIZE, shown * PAGE_SIZE + PAGE_SIZE);
+
+  if (lots.length === 0) {
+    return <div className="empty"><p>{live.ready ? "ღია ლოტები ახლა არ არის." : "იტვირთება…"}</p></div>;
+  }
 
   return (
     <div className="catalogue-wrap">
       <div className="cat-list">
         {pageLots.map((l) => {
           const isIn = candidates.includes(l.id);
+          const busy = live.busy === "lot:" + l.id;
           return (
             <article
               key={l.id}
@@ -892,28 +1040,29 @@ function Catalogue({ candidates, onAdd, onRemove }: {
                 <div className="cat-desc">{l.sellerDescription}</div>
               </div>
               <div className="cat-money">
-                <div className="bid-num">{fmtGELfromUSD(l.bid)}</div>
+                <div className="bid-num">{fmtGEL(l.bid * fx)}</div>
                 <div className="bid-lbl">{T.bidMarket}</div>
                 <div className="cat-time">{l.endsLabel}</div>
               </div>
               <button
                 className={"cat-add" + (isIn ? " on" : "")}
                 title={isIn ? T.inBids : T.addToBids}
+                disabled={busy}
                 onClick={() => (isIn ? onRemove(l.id) : onAdd(l.id))}
               >
                 {isIn
                   ? <IconCheck />
                   : <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M8 3v10M3 8h10"/></svg>}
-                <span>{isIn ? T.inBids : T.addToBids}</span>
+                <span>{busy ? "ვაფასებ…" : isIn ? T.inBids : T.addToBids}</span>
               </button>
             </article>
           );
         })}
       </div>
       <nav className="pager">
-        <button className="pager-btn" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>‹ {T.prev}</button>
-        <span className="pager-info">{T.page} <strong>{page + 1}</strong> / {pageCount}</span>
-        <button className="pager-btn" disabled={page >= pageCount - 1} onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}>{T.next} ›</button>
+        <button className="pager-btn" disabled={shown === 0} onClick={() => setPage(Math.max(0, shown - 1))}>‹ {T.prev}</button>
+        <span className="pager-info">{T.page} <strong>{shown + 1}</strong> / {pageCount}</span>
+        <button className="pager-btn" disabled={shown >= pageCount - 1} onClick={() => setPage(Math.min(pageCount - 1, shown + 1))}>{T.next} ›</button>
       </nav>
     </div>
   );

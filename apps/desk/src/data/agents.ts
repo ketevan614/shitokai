@@ -20,6 +20,7 @@ export interface Agent {
   bidder: BidderGraphic;
   stats: AgentStats;
   custom?: true;
+  personalityId?: string;   // id of this strategy in the agent backend (built-ins use `bidder`)
 }
 
 export const BUILTIN_AGENTS: Agent[] = [

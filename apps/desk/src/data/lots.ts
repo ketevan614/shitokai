@@ -77,14 +77,14 @@ function translateDescription(en: string): string {
   return s.replace(/\s+/g, " ").replace(/\s*\.\s*\./g, ".").trim();
 }
 
-const FUEL_MAP: Record<string, { key: Lot["fuelKey"]; ka: Lot["fuel"] }> = {
+export const FUEL_MAP: Record<string, { key: Lot["fuelKey"]; ka: Lot["fuel"] }> = {
   petrol:   { key: "petrol",   ka: "ბენზინი" },
   diesel:   { key: "diesel",   ka: "დიზელი" },
   hybrid:   { key: "hybrid",   ka: "ჰიბრიდი" },
   electric: { key: "electric", ka: "ელექტრო" },
 };
 
-const DAMAGE_MAP: Record<string, { key: Lot["damage"]; ka: string }> = {
+export const DAMAGE_MAP: Record<string, { key: Lot["damage"]; ka: string }> = {
   front_end:    { key: "front",      ka: "წინა დაზიანება" },
   rear_end:     { key: "rear",       ka: "უკანა დაზიანება" },
   side_left:    { key: "side_l",     ka: "მარცხენა მხარე" },
@@ -96,7 +96,7 @@ const DAMAGE_MAP: Record<string, { key: Lot["damage"]; ka: string }> = {
 };
 
 // Guess body type from model name — the seed does not carry one.
-function bodyOf(model: string): { key: Lot["body"]; ka: Lot["bodyLabel"] } {
+export function bodyOf(model: string): { key: Lot["body"]; ka: Lot["bodyLabel"] } {
   const m = model.toLowerCase();
   if (/(rav4|tucson|sportage|cr-v|x5|forester)/.test(m)) return { key: "suv", ka: "ჯიპი" };
   if (/(prius|fit|aqua|corolla hatch)/.test(m))          return { key: "hatchback", ka: "ჰეჩბეკი" };
@@ -105,7 +105,7 @@ function bodyOf(model: string): { key: Lot["body"]; ka: Lot["bodyLabel"] } {
 
 // Damaged-car photos, first Google-Images result per make+model, downloaded
 // into apps/desk/public/cars/ and normalised to 900x675 jpg.
-const STOCK_PHOTOS: Record<string, string> = {
+export const STOCK_PHOTOS: Record<string, string> = {
   "Toyota Prius":    "/cars/toyota-prius.jpg",
   "Toyota Camry":    "/cars/toyota-camry.jpg",
   "Toyota Corolla":  "/cars/toyota-corolla.jpg",
@@ -114,7 +114,7 @@ const STOCK_PHOTOS: Record<string, string> = {
   "Ford Fusion":     "/cars/ford-fusion.jpg",
 };
 
-function humanizeEnds(sec: number): string {
+export function humanizeEnds(sec: number): string {
   if (sec < 60)       return `${sec} წმ`;
   if (sec < 3600)     return `${Math.floor(sec / 60)} წთ`;
   if (sec < 86400)    return `${Math.floor(sec / 3600)} სთ`;

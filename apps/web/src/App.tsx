@@ -43,7 +43,8 @@ export default function App() {
   // Session bootstrap; retried every 5 s while the backend is down.
   const boot = useCallback(async () => {
     try {
-      let id = localStorage.getItem(SESSION_KEY);
+      // ?session=<id> opens a session started elsewhere (the Desk UI links here with its own).
+      let id = new URLSearchParams(window.location.search).get("session") || localStorage.getItem(SESSION_KEY);
       let st: State | null = null;
       if (id) {
         try {
