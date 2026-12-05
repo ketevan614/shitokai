@@ -25,24 +25,24 @@ def test_part_price_and_resale_for_prius_with_fallbacks():
 def test_customs_matches_hand_calculation():
     # Rules (secondary sources, unverified; see source row 2). Excise per cc: 150 tetri at age 0-6,
     # 450 at age 7+; hybrid -60% of excise at age 0-6 only; import duty 5 tetri/cc + 5% per year of
-    # age; flat fee 15000 (estimate).
+    # age; flat fees 43000 (broker figures).
     # Prius 2016, 1800 cc, hybrid, in 2026 -> age 10 (no hybrid discount):
-    #   excise 1800*450 = 810000; discount 0; duty 1800*5 = 9000 * 1.50 = 13500; fee 15000
-    #   total = 810000 + 13500 + 15000 = 838500
+    #   excise 1800*450 = 810000; discount 0; duty 1800*5 = 9000 * 1.50 = 13500; fee 43000
+    #   total = 810000 + 13500 + 43000 = 866500
     old_hybrid = kb.customs_cost(2016, 1800, "hybrid", now_year=2026)
-    assert old_hybrid.parts == {"excise": 810000, "excise_discount": 0, "import_duty": 13500, "fee": 15000}
-    assert old_hybrid.totalTetri == 838500 and len(old_hybrid.ruleIds) == 3
+    assert old_hybrid.parts == {"excise": 810000, "excise_discount": 0, "import_duty": 13500, "fee": 43000}
+    assert old_hybrid.totalTetri == 866500 and len(old_hybrid.ruleIds) == 3
     # Prius 2021, 1800 cc, hybrid, in 2026 -> age 5:
-    #   excise 1800*150 = 270000; discount -60% = -162000; duty 9000 * 1.25 = 11250; fee 15000
-    #   total = 270000 - 162000 + 11250 + 15000 = 134250
+    #   excise 1800*150 = 270000; discount -60% = -162000; duty 9000 * 1.25 = 11250; fee 43000
+    #   total = 270000 - 162000 + 11250 + 43000 = 162250
     hybrid = kb.customs_cost(2021, 1800, "hybrid", now_year=2026)
-    assert hybrid.parts == {"excise": 270000, "excise_discount": -162000, "import_duty": 11250, "fee": 15000}
-    assert hybrid.totalTetri == 134250 and len(hybrid.ruleIds) == 4
+    assert hybrid.parts == {"excise": 270000, "excise_discount": -162000, "import_duty": 11250, "fee": 43000}
+    assert hybrid.totalTetri == 162250 and len(hybrid.ruleIds) == 4
     # Camry 2018, 2500 cc, petrol, in 2026 -> age 8:
-    #   excise 2500*450 = 1125000; no discount; duty 2500*5 = 12500 * 1.40 = 17500; fee 15000
-    #   total = 1125000 + 17500 + 15000 = 1157500
+    #   excise 2500*450 = 1125000; no discount; duty 2500*5 = 12500 * 1.40 = 17500; fee 43000
+    #   total = 1125000 + 17500 + 43000 = 1185500
     petrol = kb.customs_cost(2018, 2500, "petrol", now_year=2026)
-    assert petrol.totalTetri == 1157500 and petrol.parts["excise_discount"] == 0
+    assert petrol.totalTetri == 1185500 and petrol.parts["excise_discount"] == 0
 
 
 def test_georgian_query_resolves_model_part_and_search():

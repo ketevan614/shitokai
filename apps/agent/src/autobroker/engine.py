@@ -9,8 +9,10 @@ Bid path (apps/auction/API.md flow B), the only way a bid leaves this service:
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 import uuid
+from pathlib import Path
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Literal
@@ -34,6 +36,14 @@ from .personalities import DEFAULT_ID, PersonalityStore
 from .policy import ASK_CODES
 
 ACTIVE = ("watching", "leading", "outbid")
+WATCH_SCAN_SECONDS = 20  # standing order: how often the open lots are searched again
+# Repair plan order: straighten the structure first, then bolt-on parts, mechanics, safety, paint last.
+REPAIR_STAGES = [
+    ("structure", "ძარის გეომეტრია და გასწორება", {"frame_pull", "body_straighten_heavy", "body_straighten_light"}),
+    ("mechanical", "მექანიკა და დიაგნოსტიკა", {"mechanical_diag", "hybrid_battery_swap", "alignment"}),
+    ("safety", "უსაფრთხოების სისტემა", {"airbag_reset", "airbag_driver", "airbag_passenger"}),
+    ("paint", "შეღებვა", {"paint_panel"}),
+]
 DEFAULT_FX = Decimal("2.71")  # used only before a mandate exists and when the KB has no rate
 
 
@@ -99,6 +109,8 @@ class Engine:
         self.lot_personality: dict[str, str] = {}  # a lot can run its own personality
         self._seen_events: set[str] = set()
         self._lock = asyncio.Lock()
+        self._last_scan = 0.0
+        self.store_path: Path | None = None  # set by the API: where this session is saved
 
     # ------------------------------------------------------------------ basics
     def emit(self, type_: str, data: Any = None) -> None:
@@ -106,6 +118,8 @@ class Engine:
         self.events.append(event)
         for q in list(self.subscribers):
             q.put_nowait(event)
+        if type_ in ("message", "state", "bid", "won", "lost", "payment", "ask_user"):
+            self.save()
 
     def log(self, actor: str, action: str, payload: Any, sig: str | None = None) -> None:
         self.audit.append(actor, action, payload, solana_sig=sig)
@@ -157,9 +171,20 @@ class Engine:
         reg = await self.auction.register_mandate(m.address, "http://localhost:4100/api/webhooks/auction", rail)
         self.log("user", "mandate.created", {"mandate": m.model_dump(mode="json"), "registration": reg.status})
         if reg.hold is not None:
-            self.say(f"ბარათზე თანხის დასაბლოკად გახსენით ბმული: {reg.hold.approvalUrl}")
-        self.assessments.clear(); self.models.clear()  # limits changed: ceilings must be recomputed
+            approve = getattr(self.auction, "approve_hold", None)
+            if approve:  # MOCK auction: stands in for the user approving the hold on TBC's page
+                approve(m.address)
+            else:
+                self.say(f"ბარათზე თანხის დასაბლოკად გახსენით ბმული: {reg.hold.approvalUrl}")
+        # Limits changed: ceilings must be recomputed. Cars already won keep their assessment (repair plan).
+        keep = {i for i, t in self.tracked.items() if t.status == "won"}
+        self.assessments = {i: a for i, a in self.assessments.items() if i in keep}
+        self.models = {i: m_ for i, m_ in self.models.items() if i in keep}
         self.emit("state")
+        # Flow D: an invoice whose card payment was declined is paid under the new mandate.
+        for row in [o for o in self.orders.values() if o.status == "awaiting_payment" and o.paymentStatus == "failed"]:
+            self.say(f"ახალი მანდატი მზადაა. ვცდი შეკვეთის {row.orderId} გადახდას {rail}-ით.")
+            await self.settle(row.orderId)
         return m
 
     def revoke(self) -> None:
@@ -377,6 +402,7 @@ class Engine:
                     await self.handle_event(event)
             if self.pending is not None:
                 return  # a question is open: do not act until the user answers
+            await self._watch()
             for t in [t for t in self.tracked.values() if t.status in ACTIVE]:
                 await self._act(t)
 
@@ -407,6 +433,24 @@ class Engine:
             self.say(f"{t.title} ({t.lotId}): ფასი {fmt_usd(t.currentBidUsd)}-ს მიაღწია, ჩემი ზღვარი {fmt_usd(t.maxBidUsd)} იყო. "
                      f"ამ ლოტს ვტოვებ, რომ მოგება არ დაიკარგოს.")
             await self._refill()
+
+    async def _watch(self) -> None:
+        """Standing order: keep searching for lots that fit the request and bid when one does."""
+        if not (self.auto and self.intent and self.intent.horizon == "watch" and self.mandate_address):
+            return
+        if time.time() - self._last_scan < WATCH_SCAN_SECONDS:
+            return
+        self._last_scan = time.time()
+        m = self.mandate()
+        if m.revoked or m.lotsWon >= min(m.maxLots, self.intent.quantity):
+            self.auto = False
+            return
+        before = {i for i, t in self.tracked.items() if t.status in ACTIVE}
+        await self.find_opportunities()
+        await self.start_bidding()
+        for lot_id in {i for i, t in self.tracked.items() if t.status in ACTIVE} - before:
+            t = self.tracked[lot_id]
+            self.say(f"ვიპოვე შესაფერისი ლოტი: {t.title} ({lot_id}). ვიწყებ ფსონებს {fmt_usd(t.maxBidUsd)}-მდე.")
 
     async def _refill(self) -> None:
         if self.auto and self.pending is None and self.mandate_address:
@@ -458,6 +502,16 @@ class Engine:
         self._bind()
         o = await self.auction.get_order(order_id)
         inv, amount = o.invoice, int(o.invoice.totalBaseUnits)
+        if self._auth_units(o.lotId) == 0 and o.payment.failureCode == "CARD_DECLINED":
+            # Paying again after a decline (same or another mandate): a fresh authorization for
+            # exactly the invoice. The chain applies the mandate's limits; a rejection is final.
+            try:
+                sig = self.chain.authorize_bid(self.mandate_address, o.lotId, amount)
+                self.log("chain", "authorize_bid", {"lotId": o.lotId, "amountBaseUnits": str(amount), "retry": True}, sig)
+            except ChainError as e:
+                self.log("chain", "authorize_bid.rejected", {"orderId": order_id, "error": e.code})
+                self.say(f"ამ მანდატით გადახდა შეუძლებელია: ბლოკჩეინმა ავტორიზაცია უარყო ({e.code}).")
+                return {"paid": False, "reason": e.code}
         if amount > self._auth_units(o.lotId):  # the invoice must fit what was authorized
             self.log("policy", "settle.denied", {"orderId": order_id, "reason": "INVOICE_ABOVE_AUTHORIZATION"})
             self.say(f"ინვოისი ({fmt_usd(inv.totalUsd)}) ავტორიზებულ თანხას აღემატება, ამიტომ არ ვიხდი. საჭიროა თქვენი ჩარევა.")
@@ -482,8 +536,71 @@ class Engine:
         t = self.tracked.get(o.lotId)
         self.say(f"მოვიგე {t.title if t else o.lotId}! ჩაქუჩის ფასი {fmt_usd(inv.hammerUsd)}, ინვოისი საკომისიოებით {fmt_usd(inv.totalUsd)}. "
                  f"გადახდა გაგზავნილია, ტრანზაქცია: {sig}")
+        plan = self.repair_plan(o.lotId)
+        if plan and plan["steps"]:
+            self.say(f"რემონტის გეგმა მზადაა: {len(plan['steps'])} ეტაპი, სულ დაახლოებით "
+                     f"{fmt_gel(plan['totalRangeGel']['low'])} – {fmt_gel(plan['totalRangeGel']['high'])}. მკითხეთ და დეტალურად გაჩვენებთ.")
         self.emit("payment", {"orderId": order_id})
         return {"paid": True, "txSig": sig}
+
+    def repair_plan(self, lot_id: str) -> dict | None:
+        """The repair as ordered stages with price ranges, straight from the cost lines."""
+        a = self.assessments.get(lot_id)
+        if a is None:
+            return None
+        lines = a.cost.repairLines
+        used: set[int] = set()
+        steps = []
+
+        def add(key: str, title: str, picked: list) -> None:
+            if picked:
+                steps.append({"stage": key, "titleKa": title,
+                              "items": [{"code": l.code, "kind": l.kind, "action": l.action, "lowGel": l.lowTetri,
+                                         "midGel": l.midTetri, "highGel": l.highTetri, "kbRecords": l.n,
+                                         "priceMissing": l.n == 0, "estimated": l.estimated} for l in picked],
+                              "subtotalMidGel": sum(l.midTetri for l in picked)})
+
+        def take(codes: set[str]) -> list:
+            picked = [l for i, l in enumerate(lines) if i not in used and l.code in codes]
+            used.update(i for i, l in enumerate(lines) if l.code in codes)
+            return picked
+
+        structure, mechanical, safety, paint = (take(codes) for _, _, codes in REPAIR_STAGES)
+        parts = [l for i, l in enumerate(lines) if i not in used and l.kind == "part"]
+        other = [l for i, l in enumerate(lines) if i not in used and l.kind != "part"]
+        add("structure", REPAIR_STAGES[0][1], structure)
+        add("parts", "ნაწილების შეძენა და მონტაჟი", parts)
+        add("mechanical", REPAIR_STAGES[1][1], mechanical + other)
+        add("safety", REPAIR_STAGES[2][1], safety)
+        add("paint", REPAIR_STAGES[3][1], paint)
+        return {"lotId": lot_id, "title": f"{a.lot.year} {a.lot.make} {a.lot.model}", "steps": steps,
+                "totalRangeGel": a.cost.repairRangeGel.model_dump(), "budgetWithReserveGel": a.cost.repairGel,
+                "confidence": a.damage.overallConfidence, "notSeenInPhotos": a.damage.uncoveredParts,
+                "signals": a.damage.structuralSignals,
+                "checkFirst": [n for n in a.cost.notes if n.startswith(("PART_PRICE_MISSING", "UNPRICEABLE_DAMAGE"))]}
+
+    async def retry_payment(self, order_id: str) -> dict:
+        """Pay an invoice whose card payment was declined, under the current mandate."""
+        row = await self._refresh_order(order_id)
+        if row.status != "awaiting_payment":
+            return {"paid": False, "reason": f"ORDER_{row.status.upper()}"}
+        m = self.mandate()
+        if m is None or m.revoked or m.lotsWon >= m.maxLots:
+            return {"paid": False, "reason": "NEEDS_NEW_MANDATE",
+                    "explanationKa": "ამ მანდატით ხელახლა გადახდა ვერ მოხერხდება. შექმენით ახალი მანდატი (მაგალითად Solana), "
+                                     "და გადახდას ავტომატურად გავიმეორებ, სანამ ინვოისის ვადა არ გასულა."}
+        return await self.settle(order_id)
+
+    async def open_dispute(self, order_id: str, reason: str, note: str) -> dict:
+        self._bind()
+        evidence = [Evidence(kind="audit_hash", value=self.audit.head_hash()), Evidence(kind="note", value=note[:500])]
+        try:
+            d = await self.auction.open_dispute(order_id, reason, evidence, note=note[:500])
+        except AuctionError as e:
+            self.log("auction", "dispute.rejected", {"orderId": order_id, "error": e.code})
+            return {"ok": False, "error": e.code}
+        self.log("agent", "dispute.opened", {"orderId": order_id, "disputeId": d.disputeId, "reason": reason})
+        return {"ok": True, "disputeId": d.disputeId, "status": d.status}
 
     async def _order_event(self, event: AuctionEvent) -> None:
         order_id = event.data.get("orderId")
@@ -578,6 +695,36 @@ class Engine:
         if opp:
             view["opportunity"] = opp.model_dump(exclude={"lotId", "title"})
         return view
+
+    def save(self) -> None:
+        """Session snapshot on disk, so a restart keeps the chat, the request and the tracked lots."""
+        if self.store_path is None:
+            return
+        data = {"userId": self.user_id, "personalityId": self.personality_id, "mandateAddress": self.mandate_address,
+                "intent": self.intent.model_dump() if self.intent else None, "auto": self.auto,
+                "lotPersonality": self.lot_personality, "messages": self.messages[-200:],
+                "tracked": [t.model_dump() for t in self.tracked.values()],
+                "orders": [o.model_dump() for o in self.orders.values()]}
+        self.store_path.parent.mkdir(parents=True, exist_ok=True)
+        self.store_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    def restore(self) -> bool:
+        if self.store_path is None or not self.store_path.exists():
+            return False
+        data = json.loads(self.store_path.read_text(encoding="utf-8"))
+        self.personality_id = data.get("personalityId") or DEFAULT_ID
+        self.intent = UserIntent.model_validate(data["intent"]) if data.get("intent") else None
+        self.lot_personality = data.get("lotPersonality") or {}
+        self.messages = data.get("messages") or []
+        self.orders = {o["orderId"]: OrderRow.model_validate(o) for o in data.get("orders") or []}
+        try:  # the mock chain and mock auction do not survive a restart; a real mandate does
+            self.chain.get_mandate(data.get("mandateAddress") or "")
+            self.mandate_address = data["mandateAddress"]
+            self.tracked = {t["lotId"]: Tracked.model_validate(t) for t in data.get("tracked") or []}
+            self.auto = bool(data.get("auto"))
+        except Exception:
+            self.mandate_address = None
+        return True
 
     def state(self) -> dict:
         m = self.mandate()

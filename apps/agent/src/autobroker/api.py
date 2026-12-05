@@ -52,12 +52,21 @@ class Runtime:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         engine = Engine(session_id=sid, user_id=USER_ID, kb=self.kb, chain=self.chain, auction=self.auction,
                         llm=self.llm, store=self.store, audit=AuditLog(DATA_DIR / f"audit-{sid}.jsonl"))
+        engine.store_path = DATA_DIR / f"session-{sid}.json"
         self.agents[sid] = Agent(engine)
         return self.agents[sid]
 
     def agent(self, sid: str) -> Agent:
         if sid not in self.agents:
-            raise ApiError("NO_SUCH_SESSION", "სესია ვერ მოიძებნა", 404)
+            # A session saved before a restart is loaded back (chat, request, personality).
+            path = DATA_DIR / f"session-{sid}.json"
+            if not (sid.isalnum() and path.exists()):
+                raise ApiError("NO_SUCH_SESSION", "სესია ვერ მოიძებნა", 404)
+            engine = Engine(session_id=sid, user_id=USER_ID, kb=self.kb, chain=self.chain, auction=self.auction,
+                            llm=self.llm, store=self.store, audit=AuditLog(DATA_DIR / f"audit-{sid}.jsonl"))
+            engine.store_path = path
+            engine.restore()
+            self.agents[sid] = Agent(engine)
         return self.agents[sid]
 
     def modes(self) -> dict:
@@ -275,6 +284,19 @@ async def save_personality(body: SaveIn):
     if not p.id or p.id in {b.id for b in rt.store.list() if b.ownerUserId == "builtin"}:
         p = p.model_copy(update={"id": f"custom-{uuid.uuid4().hex[:8]}"})
     return rt.store.save(p.model_copy(update={"ownerUserId": USER_ID})).model_dump()
+
+
+@app.get("/api/sessions/{sid}/repair-plan/{lot_id}")
+async def repair_plan(sid: str, lot_id: str):
+    e = rt.agent(sid).e
+    await e.assess(lot_id)
+    return e.repair_plan(lot_id)
+
+
+@app.post("/api/sessions/{sid}/orders/{order_id}/retry-payment")
+async def retry_payment(sid: str, order_id: str):
+    e = rt.agent(sid).e
+    return {"result": await e.retry_payment(order_id), "state": e.state()}
 
 
 @app.get("/api/lots")

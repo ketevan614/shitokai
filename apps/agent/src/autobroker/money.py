@@ -4,17 +4,19 @@ The FX rate is a Decimal (never a float) and is fixed when the mandate is create
 """
 from __future__ import annotations
 
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 USDC_UNITS_PER_CENT = 10_000  # 1 USDC = 100 cents = 1_000_000 base units
 
 
 def cents_to_tetri(cents: int, fx_usd_gel: Decimal) -> int:
-    return int((Decimal(cents) * fx_usd_gel).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    """USD cost -> GEL. Costs round UP, as packages/shared does (usd_cents_to_tetri, mode "up")."""
+    return int((Decimal(cents) * fx_usd_gel).quantize(Decimal(1), rounding=ROUND_CEILING))
 
 
 def tetri_to_cents(tetri: int, fx_usd_gel: Decimal) -> int:
-    return int((Decimal(tetri) / fx_usd_gel).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    """GEL budget -> USD. Budgets round DOWN, as packages/shared does (tetri_to_usd_cents, mode "down")."""
+    return int((Decimal(tetri) / fx_usd_gel).quantize(Decimal(1), rounding=ROUND_FLOOR))
 
 
 def cents_to_usdc_units(cents: int) -> int:

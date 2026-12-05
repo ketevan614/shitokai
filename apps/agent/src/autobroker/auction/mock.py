@@ -324,7 +324,7 @@ class MockAuction:
             if declined:
                 # The order stays awaiting_payment and payable until dueAt.
                 pay.status, pay.failureCode = "failed", "CARD_DECLINED"
-                pay.reversalTxSig = "mock_reversal_" + order_id
+                pay.reversalTxSig = self._chain_refund(order.mandate, int(order.invoice.totalBaseUnits))                     or "mock_reversal_" + order_id
                 self._used_tx.pop(pay.settleTxSig or "", None)
                 self._emit("payment.failed", order.mandate, now, orderId=order_id, rail=order.rail,
                            reason="CARD_DECLINED", reversalTxSig=pay.reversalTxSig,
@@ -646,7 +646,8 @@ class MockAuction:
 
     def _complete_refund(self, order: Order, refund: Refund, now: float) -> None:
         refund.status, refund.completedAt = "completed", _iso(now)
-        refund.txSig = "mock_refund_" + refund.refundId
+        refund.txSig = self._chain_refund(order.mandate, cents_to_usdc_units(refund.amountUsd)) \
+            or "mock_refund_" + refund.refundId
         refund.tbcPayId = order.payment.tbcPayId if order.rail == "tbc" else None
         done = sum(r.amountUsd for r in order.refunds if r.status == "completed")
         order.status = "refunded" if done >= order.invoice.totalUsd else "partially_refunded"
@@ -706,6 +707,16 @@ class MockAuction:
         stage = order.delivery.stage if order.delivery.stage != "not_started" else "at_yard"
         self._delivery_event(order, stage, ConditionReport(newDamage=list(new_damage)))
         return order.model_copy(deep=True)
+
+    def _chain_refund(self, mandate: str, units: int) -> str | None:
+        """What the real auction does with its merchant key: record_refund lowers `spent`."""
+        record = getattr(self._chain, "record_refund", None)
+        if record is None:
+            return None
+        try:
+            return record(mandate, units)
+        except Exception:  # the mock never fails a refund because of the chain mock
+            return None
 
     def approve_refund(self, refund_id: str) -> Refund:
         """Admin: approve a refund that is under review (emits `refund.completed`)."""

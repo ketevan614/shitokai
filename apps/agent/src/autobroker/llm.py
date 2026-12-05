@@ -32,6 +32,8 @@ class LLM:
         self.model, self.mode, self.budget_usd = s.llm_model, s.llm_mode, s.llm_budget_usd
         # Photos can go to a stronger model than the chat loop without changing anything else.
         self.vision_model = os.getenv("LLM_VISION_MODEL", "") or s.llm_model
+        # The user-facing Georgian chat can run on a stronger model than the utility calls.
+        self.chat_model = os.getenv("LLM_CHAT_MODEL", "") or s.llm_model
         self.spent_usd = 0.0
         self.calls = 0
         self._lock = threading.Lock()
@@ -93,7 +95,7 @@ class LLM:
             raise LLMUnavailable("output was not valid JSON") from e
 
     def stats(self) -> dict:
-        return {"model": self.model, "mode": self.mode, "calls": self.calls,
+        return {"model": self.chat_model, "utilityModel": self.model, "mode": self.mode, "calls": self.calls,
                 "spentUsd": round(self.spent_usd, 4), "budgetUsd": self.budget_usd}
 
 

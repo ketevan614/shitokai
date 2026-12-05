@@ -74,3 +74,31 @@ def test_poisoned_lot_is_blocked_and_over_limit_bid_needs_the_user(tmp_path):
         done = await engine.answer(engine.pending.askId, "approve")
         assert done["result"]["verdict"] == "allow" and engine.tracked["LOT-0009"].status == "leading"
     asyncio.run(run())
+
+
+def test_declined_card_is_paid_with_a_new_solana_mandate_and_a_repair_plan_follows(tmp_path):
+    async def run():
+        engine, clock = make_engine(tmp_path)
+        await engine.create_mandate(total_cap_usd=3_000_000, max_per_lot_usd=1_500_000, max_lots=1,
+                                    expires_in_minutes=600, landed_limit_tetri=7_000_000, rail="tbc",
+                                    allowed_fuel=[], min_year=0)
+        card = engine.mandate_address
+        engine.auction.decline_next_payment = True
+        assert (await engine.start_bidding(["LOT-0001"]))[0]["verdict"] == "allow"
+        for _ in range(3000):
+            clock.t += 1
+            await engine.tick()
+            if engine.orders and next(iter(engine.orders.values())).paymentStatus == "failed":
+                break
+        order = next(iter(engine.orders.values()))
+        assert order.paymentStatus == "failed" and order.status == "awaiting_payment"
+        assert engine.chain.get_mandate(card).spent == 0  # the decline was undone on chain
+
+        assert (await engine.retry_payment(order.orderId))["reason"] == "NEEDS_NEW_MANDATE"
+        await mandate(engine)  # the user signs a Solana mandate; the payment is repeated under it
+        order = engine.orders[order.orderId]
+        assert order.status == "paid" and engine.mandate().spent == order.totalUsd * 10_000
+
+        plan = engine.repair_plan("LOT-0001")
+        assert [s["stage"] for s in plan["steps"]][-1] == "paint" and plan["totalRangeGel"]["mid"] > 0
+    asyncio.run(run())

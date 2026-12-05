@@ -15,6 +15,7 @@ user's request only narrows the lots and picks the risk weights.
 from __future__ import annotations
 
 import math
+from datetime import date
 from dataclasses import dataclass
 from typing import Literal
 
@@ -112,7 +113,7 @@ def risk_flags(a: LotAssessment) -> list[str]:
 def _pref_bonus_share(a: LotAssessment, intent: UserIntent) -> float:
     p, lot = intent.prefs, a.lot
     km = max(0.0, 1 - lot.odometerKm / 250_000)
-    age = max(0.0, 1 - (2026 - lot.year) / 15)
+    age = max(0.0, 1 - (date.today().year - lot.year) / 15)
     light = 1.0 if lot.damagePrimary in ("minor_dents", "hail", "vandalism") else 0.4 if lot.damageSecondary is None else 0.0
     clean = 1.0 if lot.titleType == "clean" else 0.0
     return PREF_SHARE * (p.lowMileage * km + p.newer * age + p.lightDamage * light + p.cleanTitle * clean)
