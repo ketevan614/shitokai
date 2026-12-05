@@ -1,0 +1,6 @@
+id,make,model,body_type,aliases
+1,Toyota,Prius,hatchback,"{პრიუსი,priusi,prius,ტოიოტა პრიუსი}"
+2,Toyota,Camry,sedan,"{კამრი,kamri,camry,ტოიოტა კამრი}"
+3,Toyota,Corolla,sedan,"{კოროლა,korola,corolla,ტოიოტა კოროლა}"
+4,Toyota,RAV4,suv,"{რავ4,რავ 4,rav4,rav 4,ტოიოტა რავ4}"
+5,Hyundai,Elantra,sedan,"{ელანტრა,elantra,ჰიუნდაი ელანტრა,hundai elantra}"

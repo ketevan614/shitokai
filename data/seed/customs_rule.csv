@@ -1,0 +1,17 @@
+component,fuel,age_from,age_to,cc_from,cc_to,formula,valid_from,source_id
+excise,any,0,2,0,99999,"{""per_cc_tetri"": 150}",2017-01-01,3
+excise,any,3,3,0,99999,"{""per_cc_tetri"": 140}",2017-01-01,3
+excise,any,4,4,0,99999,"{""per_cc_tetri"": 120}",2017-01-01,3
+excise,any,5,5,0,99999,"{""per_cc_tetri"": 100}",2017-01-01,3
+excise,any,6,8,0,99999,"{""per_cc_tetri"": 80}",2017-01-01,3
+excise,any,9,9,0,99999,"{""per_cc_tetri"": 90}",2017-01-01,3
+excise,any,10,10,0,99999,"{""per_cc_tetri"": 110}",2017-01-01,3
+excise,any,11,11,0,99999,"{""per_cc_tetri"": 130}",2017-01-01,3
+excise,any,12,12,0,99999,"{""per_cc_tetri"": 150}",2017-01-01,3
+excise,any,13,13,0,99999,"{""per_cc_tetri"": 180}",2017-01-01,3
+excise,any,14,14,0,99999,"{""per_cc_tetri"": 210}",2017-01-01,3
+excise,any,15,99,0,99999,"{""per_cc_tetri"": 240}",2017-01-01,3
+excise_discount,hybrid,0,6,0,99999,"{""pct_of_excise"": -50}",2017-01-01,3
+excise_discount,electric,0,99,0,99999,"{""pct_of_excise"": -100}",2017-01-01,3
+import_duty,any,0,99,0,99999,"{""per_cc_tetri"": 5, ""age_surcharge_pct_per_year"": 5}",2017-01-01,3
+fee,any,0,99,0,99999,"{""flat_tetri"": 15000}",2017-01-01,3
