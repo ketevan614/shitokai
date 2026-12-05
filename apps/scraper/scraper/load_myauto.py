@@ -51,52 +51,54 @@ def main() -> None:
 
         saved = 0
         skipped: Counter[str] = Counter()
-        for r in rows:
-            mid = model_ids.get((r.get("target_make"), r.get("target_model")))
-            if not mid:
-                skipped["unknown model"] += 1
-                continue
-            if r.get("for_rent") or r.get("auction") or r.get("is_auction"):
-                skipped["rent or auction"] += 1
-                continue
-            year = r.get("prod_year")
-            if not (isinstance(year, int) and YEAR_FROM <= year <= YEAR_TO):
-                skipped["year out of range"] += 1
-                continue
-            fuel = FUEL.get(r.get("fuel_type_id"))
-            if not fuel and r.get("target_make") == "Tesla":
-                fuel = "electric"  # sellers often leave fuel empty; every Tesla is electric
-            if not fuel:
-                skipped["unknown fuel"] += 1
-                continue
-            price_value = r.get("price_value") or 0
-            price_usd = r.get("price_usd") or 0
-            gel = price_value if price_value > 0 else price_usd * usd_gel if price_usd > 0 else 0
-            if gel < 1500:
-                skipped["no price"] += 1
-                continue
-            km = r.get("car_run_km") or 0
-            conn.execute(
-                """insert into resale_listing
-                     (model_id, year, engine_cc, fuel, odometer_km, price_tetri, customs_cleared,
-                      observed_at, source_id, external_id)
-                   values (%s, %s, %s, %s, %s, %s, %s, current_date, %s, %s)
-                   on conflict (source_id, external_id) where external_id is not null
-                   do update set price_tetri = excluded.price_tetri, odometer_km = excluded.odometer_km,
-                                 customs_cleared = excluded.customs_cleared, observed_at = excluded.observed_at""",
-                (
-                    mid,
-                    year,
-                    r.get("engine_volume") or None,
-                    fuel,
-                    km if 0 < km < 1_500_000 else None,
-                    math.floor(gel * 100 + 0.5),  # whole tetri
-                    bool(r.get("customs_passed")),
-                    src,
-                    str(r["car_id"]),
-                ),
-            )
-            saved += 1
+        # Send the upserts in batches; one round trip per row is too slow against a remote database.
+        with conn.pipeline():
+            for r in rows:
+                mid = model_ids.get((r.get("target_make"), r.get("target_model")))
+                if not mid:
+                    skipped["unknown model"] += 1
+                    continue
+                if r.get("for_rent") or r.get("auction") or r.get("is_auction"):
+                    skipped["rent or auction"] += 1
+                    continue
+                year = r.get("prod_year")
+                if not (isinstance(year, int) and YEAR_FROM <= year <= YEAR_TO):
+                    skipped["year out of range"] += 1
+                    continue
+                fuel = FUEL.get(r.get("fuel_type_id"))
+                if not fuel and r.get("target_make") == "Tesla":
+                    fuel = "electric"  # sellers often leave fuel empty; every Tesla is electric
+                if not fuel:
+                    skipped["unknown fuel"] += 1
+                    continue
+                price_value = r.get("price_value") or 0
+                price_usd = r.get("price_usd") or 0
+                gel = price_value if price_value > 0 else price_usd * usd_gel if price_usd > 0 else 0
+                if gel < 1500:
+                    skipped["no price"] += 1
+                    continue
+                km = r.get("car_run_km") or 0
+                conn.execute(
+                    """insert into resale_listing
+                         (model_id, year, engine_cc, fuel, odometer_km, price_tetri, customs_cleared,
+                          observed_at, source_id, external_id)
+                       values (%s, %s, %s, %s, %s, %s, %s, current_date, %s, %s)
+                       on conflict (source_id, external_id) where external_id is not null
+                       do update set price_tetri = excluded.price_tetri, odometer_km = excluded.odometer_km,
+                                     customs_cleared = excluded.customs_cleared, observed_at = excluded.observed_at""",
+                    (
+                        mid,
+                        year,
+                        r.get("engine_volume") or None,
+                        fuel,
+                        km if 0 < km < 1_500_000 else None,
+                        math.floor(gel * 100 + 0.5),  # whole tetri
+                        bool(r.get("customs_passed")),
+                        src,
+                        str(r["car_id"]),
+                    ),
+                )
+                saved += 1
 
         conn.execute(
             "update scrape_run set finished_at = now(), rows_fetched = %s, rows_saved = %s where id = %s",

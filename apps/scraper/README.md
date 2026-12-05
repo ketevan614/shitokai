@@ -63,3 +63,10 @@ pnpm scraper:collect all --max-requests 4 --no-load --out /tmp/collect-test
 - Both sites serve at most 5 pages per search. myauto.ge is searched one model year at a time to stay inside
   that; searches that still have more are listed as notes in the log.
 - Listings that disappear from the sites are not yet marked inactive.
+
+## Which database the scripts write to
+
+Every script uses `DATABASE_URL`: from the environment if set, otherwise from the repo's `.env` file,
+otherwise the local Docker database from `docker-compose.yml`. To share data with the team, put the hosted
+database's connection string in `.env` (never commit it); the daily job then updates that database.
+Remove the line to go back to the local one.

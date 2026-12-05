@@ -108,63 +108,65 @@ def main() -> None:
         skipped: Counter[str] = Counter()
         ad_ids: set[str] = set()
         kept_ids: list[str] = []
-        for r in rows:
-            ad_ids.add(str(r["id"]))
-            pieces: list[str] = r["pieces"]
-            vi = next((i for i, p in enumerate(pieces) if VEHICLE_LINE.match(p)), -1)
-            m = VEHICLE_LINE.match(pieces[vi]) if vi >= 0 else None
-            if not m:
-                skipped["no vehicle line"] += 1
-                continue
-            target = match_target(m.group(1))
-            if not target:
-                skipped["other model"] += 1
-                continue
-            year_from = int(m.group(2))
-            year_to = int(m.group(3) or m.group(2))
-            if year_to < YEAR_FROM or year_from > YEAR_TO:
-                skipped["years out of range"] += 1
-                continue
-
-            price_piece = next((p for p in pieces if re.search(r"[₾$]", p) and re.search(r"[0-9]", p)), None)
-            if not price_piece:
-                skipped["no price"] += 1
-                continue
-            try:
-                amount = float(re.sub(r"[^0-9.]", "", price_piece))
-            except ValueError:
-                amount = 0.0
-            gel = amount * usd_gel if "$" in price_piece else amount
-            if not gel >= 10:
-                skipped["no price"] += 1
-                continue
-
-            if "დაზიანებული" in pieces:  # sold as damaged: not a usable price
-                skipped["damaged"] += 1
-                continue
-            condition = "new" if "ახალი" in pieces else "used"
-            # Seller-written title; remove anything that looks like a phone number.
-            title = PHONE.sub("", pieces[vi + 1] if vi + 1 < len(pieces) else "").strip()
-
-            codes = CODES.get(r["part"], [])
-            if r["part"] in TITLE_CODES:
-                codes = TITLE_CODES[r["part"]].get(title, [])
-                if not codes:
-                    skipped["other sub-part"] += 1
+        # Send the upserts in batches; one round trip per row is too slow against a remote database.
+        with conn.pipeline():
+            for r in rows:
+                ad_ids.add(str(r["id"]))
+                pieces: list[str] = r["pieces"]
+                vi = next((i for i, p in enumerate(pieces) if VEHICLE_LINE.match(p)), -1)
+                m = VEHICLE_LINE.match(pieces[vi]) if vi >= 0 else None
+                if not m:
+                    skipped["no vehicle line"] += 1
                     continue
-            for code in narrow(codes, title):
-                conn.execute(
-                    """insert into part_price
-                         (model_id, year_from, year_to, part_code, condition, price_tetri, title_ka,
-                          source_id, observed_at, untrusted, external_id)
-                       values (%s, %s, %s, %s, %s, %s, %s, %s, current_date, true, %s)
-                       on conflict (source_id, external_id) where external_id is not null
-                       do update set price_tetri = excluded.price_tetri, observed_at = excluded.observed_at""",
-                    (model_ids[target.model], year_from, year_to, code, condition,
-                     math.floor(gel * 100 + 0.5), title, src, f"{r['id']}:{code}"),
-                )
-                kept_ids.append(f"{r['id']}:{code}")
-                saved += 1
+                target = match_target(m.group(1))
+                if not target:
+                    skipped["other model"] += 1
+                    continue
+                year_from = int(m.group(2))
+                year_to = int(m.group(3) or m.group(2))
+                if year_to < YEAR_FROM or year_from > YEAR_TO:
+                    skipped["years out of range"] += 1
+                    continue
+
+                price_piece = next((p for p in pieces if re.search(r"[₾$]", p) and re.search(r"[0-9]", p)), None)
+                if not price_piece:
+                    skipped["no price"] += 1
+                    continue
+                try:
+                    amount = float(re.sub(r"[^0-9.]", "", price_piece))
+                except ValueError:
+                    amount = 0.0
+                gel = amount * usd_gel if "$" in price_piece else amount
+                if not gel >= 10:
+                    skipped["no price"] += 1
+                    continue
+
+                if "დაზიანებული" in pieces:  # sold as damaged: not a usable price
+                    skipped["damaged"] += 1
+                    continue
+                condition = "new" if "ახალი" in pieces else "used"
+                # Seller-written title; remove anything that looks like a phone number.
+                title = PHONE.sub("", pieces[vi + 1] if vi + 1 < len(pieces) else "").strip()
+
+                codes = CODES.get(r["part"], [])
+                if r["part"] in TITLE_CODES:
+                    codes = TITLE_CODES[r["part"]].get(title, [])
+                    if not codes:
+                        skipped["other sub-part"] += 1
+                        continue
+                for code in narrow(codes, title):
+                    conn.execute(
+                        """insert into part_price
+                             (model_id, year_from, year_to, part_code, condition, price_tetri, title_ka,
+                              source_id, observed_at, untrusted, external_id)
+                           values (%s, %s, %s, %s, %s, %s, %s, %s, current_date, true, %s)
+                           on conflict (source_id, external_id) where external_id is not null
+                           do update set price_tetri = excluded.price_tetri, observed_at = excluded.observed_at""",
+                        (model_ids[target.model], year_from, year_to, code, condition,
+                         math.floor(gel * 100 + 0.5), title, src, f"{r['id']}:{code}"),
+                    )
+                    kept_ids.append(f"{r['id']}:{code}")
+                    saved += 1
 
         # Remove rows a previous run saved for these ads under a code this run no longer assigns.
         conn.execute(
