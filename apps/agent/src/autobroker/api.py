@@ -102,6 +102,9 @@ def _warm_kb() -> None:
         if rt.kb.embedder is not None:
             rt.kb.embedder("Toyota Prius")  # loads the embedding model now, not on the first question
         log.info("knowledge base warmed (%s)", rt.kb.backend)
+        if getattr(rt.kb.rows, "backend", "mock") != "mock":
+            from .kb.index import refresh
+            log.info("search index refreshed: %s", refresh(log=log.info))
     except Exception:
         log.exception("knowledge base warm-up failed; queries will load on demand")
 

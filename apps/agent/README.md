@@ -39,7 +39,7 @@ A chat turn on the chat model costs about $0.05; the photo and screening calls a
 |---|---|
 | Cost engine, ranking, bidding logic, policy check, audit log, firewall | real code, tested |
 | Chat agent on Claude | real |
-| Knowledge base data | **live** when `DATABASE_URL` points at the team's hosted Postgres (Supabase): resale listings (myauto.ge), part prices (myparts.ge), repair labour (three 2019 public procurement contracts, inflated to 2026), customs rules, US-to-Poti shipping rates and the Copart buyer-fee table. Only active listings are read. No table falls back to the seed any more. Free-text search reads `kb_doc`: 1,170 English summary documents (part prices, market prices, labour, customs rules, shipping routes, fee table) built and embedded by `scripts/build_kb_docs.py`; re-run it after the scraper adds data |
+| Knowledge base data | **live** when `DATABASE_URL` points at the team's hosted Postgres (Supabase): resale listings (myauto.ge), part prices (myparts.ge), repair labour (three 2019 public procurement contracts, inflated to 2026 and raised 30% to retail level), customs rules, US-to-Poti shipping rates and the Copart buyer-fee table. Only active listings are read. No table falls back to the seed any more. Free-text search reads `kb_doc`: 1,170 English summary documents (part prices, market prices, labour, customs rules, shipping routes, fee table) built by `kb/index.py`. The agent refreshes it in the background at every start, writing and embedding only documents whose text changed (seconds after a daily scrape, about 10 minutes for a first build); `scripts/build_kb_docs.py` does the same by hand |
 | Customs rules | from the database: excise 1.50 / 4.50 GEL per cm3 (age 0-6 / 7+), hybrid -60% up to 6 years, electric 0, import duty 0.05 GEL per cm3 + 5% per year, flat fee 150 GEL. Excise matches the law text (matsne.gov.ge, document 6826443); import duty and the fee come from secondary sources |
 | Auction | **mock** (`auction/mock.py`) following `apps/auction/API.md`. The signed MCP client (`auction/mcp_client.py`) is written and has never connected to the real server; the API process does not start in `mcp` mode yet |
 | Solana | **mock** (`chain.py::MockChain`, same checks and error names as `program/`). The real program exists on devnet; `SolanaChain` is still a placeholder (needs a Python client and the team's `keys/`) |
@@ -137,7 +137,7 @@ uv run pytest tests/test_assess.py tests/test_kb.py tests/test_auction.py tests/
 
 ## Known limits
 
-- All knowledge-base tables are live data. Labour prices are 2019 government procurement prices inflated at 7% a year, so they are likely below private body-shop prices. With `KB_MODE=mock` everything is the hand-made seed.
+- All knowledge-base tables are live data. Labour prices are 2019 government procurement prices inflated at 7% a year and raised 30% as a retail estimate; they are not quotes from body shops. With `KB_MODE=mock` everything is the hand-made seed.
 - An SUV shipped from a city with no SUV rate uses the sedan rate plus the largest SUV premium in the table, flagged on the cost line.
 - The mock auction's starting bids and rival limits are invented; with the live database it charges the database's fee table, so invoice and estimate agree.
 - Real auction and Solana paths are written against the contracts but untested end to end.
