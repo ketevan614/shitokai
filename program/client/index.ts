@@ -90,11 +90,27 @@ export async function send(
     const logs: string[] = (e as { logs?: string[] }).logs ?? [];
     return { signature: "", ok: false, logs, ...programError(logs) };
   }
-  await connection.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, "confirmed");
-  const info = await connection.getTransaction(signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
-  const logs = info?.meta?.logMessages ?? [];
-  if (!info?.meta?.err) return { signature, ok: true, logs };
+  try {
+    await connection.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, "confirmed");
+  } catch {
+    // web3.js 1.x rejects with the raw error (e.g. { InstructionError: [0, { Custom: 6000 }] })
+    // when the transaction had already failed by the time it checked. The result is read below.
+  }
+  const info = await fetchTransaction(connection, signature);
+  if (!info?.meta) return { signature, ok: false, logs: [], errorName: "NotConfirmed" };
+  const logs = info.meta.logMessages ?? [];
+  if (!info.meta.err) return { signature, ok: true, logs };
   return { signature, ok: false, logs, ...programError(logs) };
+}
+
+/** getTransaction can return null for a moment after confirmation; retry for up to ~10 s. */
+async function fetchTransaction(connection: Connection, signature: string) {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const info = await connection.getTransaction(signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
+    if (info) return info;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  return null;
 }
 
 /** Reads "Error Code: OverPerLot. Error Number: 6000." from Anchor's logs. */
@@ -123,7 +139,7 @@ export interface LotSettled {
  * with the order (API.md, pay_order).
  */
 export async function getLotSettled(connection: Connection, signature: string): Promise<LotSettled | null> {
-  const info = await connection.getTransaction(signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
+  const info = await fetchTransaction(connection, signature);
   if (!info?.meta || info.meta.err) return null;
   const program = mandateVault(connection);
   const parser = new EventParser(program.programId, program.coder);
