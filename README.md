@@ -14,10 +14,10 @@ A Georgian-speaking agent that buys cars at auction for a user, inside a spendin
 | `apps/scraper/` | Scrapers and knowledge-base loaders (Python) | Ketevan |
 | `packages/kb/` | Knowledge base: schema + ingest (Ketevan), search (Luka) | Ketevan, Luka |
 | `data/` | Seed CSVs (committed), raw snapshots (ignored) | Ketevan |
-| `apps/agent/` | Agent service | Luka |
+| `apps/agent/` | Agent service (Python) | Luka |
 | `apps/web/` | Chat UI | Luka |
 | `packages/policy/` | Policy check + audit log | Luka |
-| `packages/shared/` | Shared types, constants, money helpers | all |
+| `packages/shared/` | Shared types, money helpers, vocab, chain hashes; TypeScript in `src/`, Python in `python/` | all |
 
 ## Setup
 
