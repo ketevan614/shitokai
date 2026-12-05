@@ -34,8 +34,13 @@ OPEN_BID = ("leading", "outbid")
 OPEN_PAYMENT = ("none", "verifying", "capturing")
 
 
-def _completed(order: Order) -> int:
-    return sum(1 for r in order.refunds if r.status == "completed")
+def _snapshot(mandate: str, order: Order) -> tuple:
+    """What we compare between polls. The delivery history length is included because a damage
+    report on an order that is already delivered adds a history entry without changing the stage."""
+    return (mandate, order.payment.status, order.delivery.stage, len(order.delivery.history),
+            frozenset(r.refundId for r in order.refunds if r.status == "completed"),
+            frozenset(r.refundId for r in order.refunds if r.status == "rejected"),
+            frozenset(d.disputeId for d in order.disputes if d.status == "resolved"))
 
 
 def _now() -> str:
@@ -102,7 +107,7 @@ class LiveAuction:
         self._sessions: dict[str | None, _Session] = {}
         self._events: list[AuctionEvent] = []
         self._bids: dict[tuple[str, str], tuple[str, str]] = {}  # (mandate, lotId) -> (bidId, last status)
-        self._orders: dict[str, tuple[str, str, str, int]] = {}  # orderId -> (mandate, payment, stage, completed refunds)
+        self._orders: dict[str, tuple] = {}  # orderId -> _snapshot()
 
     def _session(self, mandate: str | None) -> _Session:
         if mandate not in self._sessions:
@@ -131,7 +136,7 @@ class LiveAuction:
         elif mandate and isinstance(result, Bid) and self._bids[(mandate, result.lotId)][0] != result.bidId:
             self._bids[(mandate, result.lotId)] = (result.bidId, result.status)  # a raise is a new bid
         if mandate and isinstance(result, Order) and result.orderId not in self._orders:
-            self._orders[result.orderId] = (mandate, result.payment.status, result.delivery.stage, _completed(result))
+            self._orders[result.orderId] = _snapshot(mandate, result)
 
     # ------------------------------------------------------------------ events
     def poll_events(self) -> list[AuctionEvent]:
@@ -168,13 +173,14 @@ class LiveAuction:
             elif bid.status in ("lost", "rejected"):
                 self._emit("lot.lost", mandate, bid_id, bidId=bid_id, lotId=lot_id, finalPriceUsd=bid.lot.currentBidUsd,
                            reason="OUTBID" if bid.status == "lost" else "BID_REJECTED_AT_CLOSE")
-        for order_id, (mandate, pay, stage, refunds) in list(self._orders.items()):
+        for order_id, before in list(self._orders.items()):
+            mandate, pay, stage, steps, completed, rejected, resolved = before
             try:
                 order = await self._session(mandate).call("get_order", order_id)
             except AuctionError:
                 continue
-            now = (mandate, order.payment.status, order.delivery.stage, _completed(order))
-            if now == (mandate, pay, stage, refunds):
+            now = _snapshot(mandate, order)
+            if now == before:
                 continue
             self._orders[order_id] = now
             if order.payment.status != pay and pay in OPEN_PAYMENT:
@@ -183,16 +189,22 @@ class LiveAuction:
                 elif order.payment.status == "failed":
                     self._emit("payment.failed", mandate, f"{order_id}:{order.updatedAt}", orderId=order_id,
                                reason=order.payment.failureCode or "")
-            if order.delivery.stage != stage:
+            if order.delivery.stage != stage or len(order.delivery.history) != steps:
                 last_step = order.delivery.history[-1].model_dump(mode="json") if order.delivery.history else {}
-                self._emit("delivery.updated", mandate, f"{order_id}:{order.delivery.stage}", orderId=order_id,
+                self._emit("delivery.updated", mandate, f"{order_id}:{len(order.delivery.history)}", orderId=order_id,
                            stage=order.delivery.stage, conditionReport=last_step.get("conditionReport"),
                            photos=last_step.get("photos") or [])
-            if _completed(order) > refunds:
-                for r in order.refunds:
-                    if r.status == "completed":  # the id is the refund's own, so a repeat is dropped
-                        self._emit("refund.completed", mandate, r.refundId, orderId=order_id, refundId=r.refundId,
-                                   amountUsd=r.amountUsd)
+            for r in order.refunds:
+                if r.status == "completed" and r.refundId not in completed:
+                    self._emit("refund.completed", mandate, r.refundId, orderId=order_id, refundId=r.refundId,
+                               amountUsd=r.amountUsd)
+                # The contract has no webhook for these two outcomes; only reading the order shows them.
+                if r.status == "rejected" and r.refundId not in rejected:
+                    self._emit("refund.rejected", mandate, r.refundId, orderId=order_id, refundId=r.refundId,
+                               amountUsd=r.amountUsd)
+            for d in order.disputes:
+                if d.status == "resolved" and d.disputeId not in resolved:
+                    self._emit("dispute.resolved", mandate, d.disputeId, orderId=order_id, disputeId=d.disputeId)
 
     async def close(self) -> None:
         for session in self._sessions.values():

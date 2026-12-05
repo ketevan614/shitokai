@@ -89,6 +89,10 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
+REFUND_STATUS_KA = {"under_review": "განიხილება", "approved": "დამტკიცებულია, თანხა მალე დაბრუნდება",
+                    "completed": "თანხა დაბრუნებულია", "rejected": "უარყოფილია"}
+
+
 class Engine:
     def __init__(self, *, session_id: str, user_id: str, kb: KnowledgeBase, chain: ChainClient,
                  auction: AuctionClient, llm: LLM, store: PersonalityStore, audit: AuditLog):
@@ -489,7 +493,8 @@ class Engine:
             self.emit("lost", {"lotId": lot_id})
             self.say(f"{t.title} ({lot_id}) სხვამ მოიგო {fmt_usd(data.get('finalPriceUsd', 0))}-ად. მანდატზე დარეზერვებული თანხა გათავისუფლდა.")
             await self._refill()
-        elif event.type in ("payment.succeeded", "payment.failed", "refund.completed", "delivery.updated"):
+        elif event.type in ("payment.succeeded", "payment.failed", "refund.completed", "refund.rejected",
+                            "dispute.resolved", "delivery.updated"):
             await self._order_event(event)
         elif event.type == "mandate.ready":
             self.say("ბარათზე თანხა დაბლოკილია. მანდატი აქტიურია და ფსონების დადება შემიძლია.")
@@ -627,6 +632,10 @@ class Engine:
             self.say(f"გადახდა დადასტურდა (შეკვეთა {order_id}).")
         elif event.type == "refund.completed":
             self.say(f"თანხა დაბრუნებულია: {fmt_usd(event.data.get('amountUsd', 0))} (შეკვეთა {order_id}). მანდატზე დახარჯული თანხა შემცირდა.")
+        elif event.type == "refund.rejected":
+            self.say(f"აუქციონმა თანხის დაბრუნებაზე უარი თქვა (შეკვეთა {order_id}). შემიძლია დავა გავხსნა, თუ გსურთ.")
+        elif event.type == "dispute.resolved":
+            self.say(f"დავა განხილულია (შეკვეთა {order_id}). შედეგი შეკვეთის გვერდზე ჩანს.")
         elif event.type == "delivery.updated":
             new_damage = (event.data.get("conditionReport") or {}).get("newDamage") or []
             if new_damage and row.status == "paid":
@@ -649,7 +658,7 @@ class Engine:
             self.log("auction", "refund.rejected", {"orderId": order_id, "error": e.code})
             return {"ok": False, "error": e.code}
         self.log("agent", "refund.requested", {"orderId": order_id, "refundId": refund.refundId, "reason": reason})
-        self.say(f"შეკვეთა {order_id}: ავტომობილი აღწერილზე უარეს მდგომარეობაში ჩამოვიდა. მტკიცებულებები წარვადგინე და თანხის დაბრუნება მოვითხოვე (სტატუსი: {refund.status}).")
+        self.say(f"შეკვეთა {order_id}: ავტომობილი აღწერილზე უარეს მდგომარეობაში ჩამოვიდა. მტკიცებულებები წარვადგინე და თანხის დაბრუნება მოვითხოვე ({REFUND_STATUS_KA.get(refund.status, refund.status)}).")
         return {"ok": True, "refundId": refund.refundId, "status": refund.status}
 
     # ------------------------------------------------------------------ human in the loop
