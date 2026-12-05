@@ -1,7 +1,11 @@
 # Auction API and MCP — v1
 
 **Owner:** Akaki (`apps/auction/`). **Consumer:** Luka (`apps/agent/`).
-**Status:** contract. The service is being built against this file; endpoints are not live yet.
+**Status:** REST, MCP, webhooks and the card rail (TBC mock) are live:
+`pnpm --filter @autobroker/auction start` (devnet) or with `AUCTION_CHAIN_MODE=mock` (section 9).
+Webhooks are sent when `AUCTION_WEBHOOK_SECRET` is set. The card rail uses the TBC **mock**
+(`TBC_MODE=mock`); TBC's real sandbox is not connected. Not built yet: refunds and disputes
+(`request_refund`, `open_dispute`) and the delivery admin endpoints.
 Where this file and PROJECT_BRIEF §6.6 differ, this file wins. Section 0 lists the differences.
 
 ---
@@ -290,7 +294,7 @@ interface Registration {
   status: "pending_hold" | "active" | "hold_failed" | "inactive";
   webhookUrl: string;
   buyingPowerUsd: number;         // (total_cap − spent − reserved) / 10,000, read from chain
-  hold?: {                        // card rail only
+  hold?: {                        // card rail only; absent for a moment while a new hold opens
     tbcPayId: string;
     approvalUrl: string;          // the user opens this to approve the hold
     amountTetri: number;
@@ -433,15 +437,19 @@ fees yourself for the BidAuth amount.
 Body: `{ "mandate": string, "webhookUrl": string, "rail"?: "solana" | "tbc" }`
 
 The auction reads the mandate on devnet and checks: `agent` = caller, `merchant` = ours, active,
-`rail` (if sent) matches the chain, and on the Solana rail `mint` = `TEST_USDC_MINT`.
-Calling it again updates `webhookUrl` and is otherwise idempotent.
+`rail` (if sent) matches the chain, and `mint` = `TEST_USDC_MINT` (both rails: refunds and
+reversals use it). Calling it again updates `webhookUrl` and is otherwise idempotent.
 
 - **Solana rail → 200** `Registration` with `status: "active"`.
-- **Card rail → 201** `Registration` with `status: "pending_hold"` and `hold`. Show
-  `hold.approvalUrl` to the user. When TBC confirms the hold: `mandate.ready`. If declined:
-  `mandate.failed`.
+- **Card rail → 201** `Registration` with `status: "pending_hold"` and `hold`: a TBC hold for
+  the buying power in GEL (`buyingPowerUsd × AUCTION_FX_USD_GEL`, rounded up to the tetri). Show
+  `hold.approvalUrl` to the user. When the hold is approved: `mandate.ready` and `active`. If it
+  is declined or not approved within 15 minutes: `mandate.failed` and `hold_failed`.
+- After `hold_failed`, calling it again opens a new hold (**201** again).
 
-Errors: `MANDATE_NOT_FOUND`, `RAIL_MISMATCH`, `MANDATE_MISMATCH` (body ≠ header), `TBC_UNAVAILABLE`.
+Errors: `MANDATE_NOT_FOUND`, `RAIL_MISMATCH` (also when the mandate's mint is not
+`TEST_USDC_MINT`), `MANDATE_MISMATCH` (body ≠ header), `MANDATE_INACTIVE` (no buying power left),
+`TBC_UNAVAILABLE` (the card rail is off).
 
 ### GET `/mandates/:address`
 **200** `Registration`. Errors: `MANDATE_NOT_REGISTERED`.
@@ -486,9 +494,15 @@ Body: `{ "txSig"?: string }`, the signature of the agent's own `settle_lot` tran
 - **Solana rail → 200** `Order` (`paid`), then `payment.succeeded`.
 - **Card rail → 202** `Order` (`payment.status: "capturing"`). The auction captures
   `invoice.totalTetri` from the hold. Then either `payment.succeeded`, or `payment.failed`
-  (`CARD_DECLINED`). On a decline the auction calls `record_refund` on chain to undo `spent`
-  (`payment.reversalTxSig`), and the order stays payable until `dueAt`.
-- Same `txSig` sent again for an order it already paid → **200**, nothing new happens.
+  (`CARD_DECLINED`). On a decline the auction calls `record_refund` on chain to undo `spent`;
+  the order shows `capturing` until that lands, then `failed` with `payment.reversalTxSig`, and
+  stays payable until `dueAt` (flow D).
+- Card rail, after a capture: the hold is used up. The registration goes to `pending_hold` at
+  once, and a new hold for the remaining buying power follows (new `hold.approvalUrl`), or
+  `inactive` when the mandate has no lots or buying power left.
+- Same `txSig` sent again for an order it already paid → **200**, nothing new happens. While
+  the card capture runs → **202** again.
+- Card-rail `MANDATE_NOT_READY`: the hold is not approved yet, or was already used.
 
 Errors:
 
@@ -518,8 +532,15 @@ Body: `{ "reason": ClaimReason, "evidence": Evidence[], "note"?: string }`
 shows in `get_order`.
 
 ### POST `/tbc/callback`
-For TBC only. The auction ignores the body except for the payment id, re-fetches the status
-from TBC, stores every change, and is idempotent.
+For TBC only. Body `{ "PaymentId": string }`. The auction ignores the rest of the body,
+re-fetches the status from TBC, stores every change, and is idempotent. **200**
+`{ "ok": boolean }` (`false` for a payment id it does not know).
+
+### Mock approval page (`TBC_MODE=mock`, not under `/api`, not signed)
+`hold.approvalUrl` is `{AUCTION_PUBLIC_URL}/tbc-mock/approve/{tbcPayId}`: a sandbox page with the
+amount in GEL, **Approve hold** and **Decline (simulate the bank)**. No card details are asked
+for. After it, the user lands on `/tbc/return`. With `TBC_MOCK_AUTO_APPROVE=1` every hold is
+approved at once (agent tests).
 
 ---
 
@@ -534,6 +555,13 @@ the same service function as its REST endpoint.
   `pay_order` without `txSig` is an error result with code `PAYMENT_REQUIRED` and the invoice
   in `details.invoice`.
 - Read-only tools are marked `readOnlyHint: true`.
+- **Signing failures** (section 2) come back as a JSON-RPC error (HTTP 200) whose `data` is the
+  usual `{ "error": {…} }`, so `data.error.code` is e.g. `MANDATE_INACTIVE`. A failure on
+  `initialize` (a revoked mandate, a wrong key) therefore fails the connect itself.
+- **Stateless:** every POST is verified on its own, and tools act for that request's `X-Mandate`.
+  `GET` and `DELETE /mcp` answer 405 (no server-sent stream); MCP clients handle that.
+- `null` for an optional argument means "not given".
+- Each `outputSchema` is `anyOf` [the result, `{ error }`], because clients also validate error results.
 
 Which of these tools the planning model sees is the agent service's choice (brief §10.1). For
 example, `place_bid` sits behind `propose_bid`, and `get_seller_description` goes only to the
@@ -552,7 +580,7 @@ The descriptions below are the exact text the server sends.
 | `place_bid` | `lotId`, `amountUsd`, `clientBidId?` | Places a bid for your mandate. Requires an active on-chain BidAuth for this lot covering `quote_fees(amountUsd).totalBaseUnits`. Accepted bids are final. There is no time extension at the end of a lot. Reuse `clientBidId` when retrying. |
 | `get_bid_status` | `bidId` | Returns a bid's status: `leading`, `outbid`, `won` (with `orderId`), `lost` or `rejected`. |
 | `get_order` | `orderId` | Returns an order: invoice, payment status, delivery stage and photos, refunds and disputes. |
-| `pay_order` | `orderId`, `txSig?` | Pays a won lot's invoice. First send `settle_lot` to the mandate program yourself with `final_amount = invoice.totalBaseUnits` and `payment_ref = invoice.paymentRef`, then call this with its signature. The auction verifies it on devnet. Without `txSig` it returns `PAYMENT_REQUIRED` with the invoice. |
+| `pay_order` | `orderId`, `txSig?` | Pays a won lot's invoice. First send `settle_lot` to the mandate program yourself with `final_amount = invoice.totalBaseUnits` and `payment_ref = invoice.paymentRef`, then call this with its signature. The auction verifies it on devnet. Without `txSig` it returns `PAYMENT_REQUIRED` with the invoice. Solana rail: the order is `paid` now. Card rail: `payment.status` is `capturing`; wait for `payment.succeeded`, or `payment.failed` (`CARD_DECLINED`: the order stays payable from another mandate of the same user until `dueAt`). |
 | `request_refund` | `orderId`, `reason`, `evidence`, `amountUsd?`, `note?` | Asks for a refund on a paid order. `reason`: `WORSE_THAN_DESCRIBED`, `NOT_DELIVERED` or `OTHER`. Attach evidence (photo URLs, listing photo URLs, audit hashes, tx signatures, a short note). |
 | `open_dispute` | `orderId`, `reason`, `evidence`, `note?` | Opens a dispute file for human review. No money moves. Use it when a refund is rejected or the case needs a person. |
 
@@ -719,6 +747,9 @@ If a refund is rejected, or the case needs a person: `open_dispute`.
 | `INVOICE_DUE_SECONDS` | `180` | time to pay after a win (demo value) |
 | `BROKER_FEE_USD_CENTS` | `30000` | flat broker fee |
 | `AUCTION_FX_USD_GEL` | `2.70` | rate for card-rail holds and captures (integer maths on tetri) |
+| `TBC_MODE` | `mock` | card rail: `mock` (built). `sandbox` is not built; the card rail is then off (`TBC_UNAVAILABLE`) |
+| `TBC_MOCK_AUTO_APPROVE` | `0` | `1`: approve every card hold at once, without the approval page |
+| `AUCTION_PUBLIC_URL` | `http://localhost:{AUCTION_PORT}` | base of `hold.approvalUrl` and the TBC callback URL |
 
 **Chain mock mode**, so Luka can work before the program is on devnet. Signature checks still
 run with the real agent key. The differences:
@@ -735,8 +766,11 @@ run with the real agent key. The differences:
 | POST | `/api/admin/lots/:lotId/end-in` `{seconds}` | moves a lot's end time |
 | POST | `/api/admin/orders/:orderId/advance` | next delivery stage |
 | POST | `/api/admin/orders/:orderId/damage` `{newDamage[], photos?}` | "arrived worse than described" |
-| POST | `/api/admin/tbc/decline-next` | the next TBC hold or capture is declined (mock TBC) |
+| POST | `/api/admin/tbc/decline-next` `{kind?: "hold" \| "capture" \| "any"}` | the next TBC hold approval or capture is declined (mock TBC, one shot; default `any`) |
 | POST | `/api/admin/refunds/:refundId/approve` and `/reject` | decides a refund under review |
+| GET | `/api/admin/events?limit=` | the last events sent to agents, newest first (for testing) |
+
+`GET /healthz` (not signed) returns the chain mode, the merchant key and the mint.
 
 **Signed calls from the terminal:** `apps/auction/scripts/signed-call.ts` (brief §8.4) signs with
 `AGENT_KEYPAIR_PATH`, e.g. `pnpm --filter auction signed-call GET "/api/lots?make=Toyota"`.

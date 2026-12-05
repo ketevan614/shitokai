@@ -1,0 +1,73 @@
+{
+  "_comment": "Chain mock mode (AUCTION_CHAIN_MODE=mock, API.md section 9). $AGENT, $MERCHANT and $TEST_USDC_MINT are replaced at start-up with the agent key in AGENT_KEYPAIR_PATH, the merchant key and TEST_USDC_MINT. Amounts are test-USDC base units (6 decimals): 20000000000 = 20,000 USDC. In this mode a BidAuth exists for every lot, sized at the mandate's maxPerLot, and pay_order accepts any txSig starting with mock_.",
+  "mandates": [
+    {
+      "_comment": "Mandate A: the one to use. Solana rail, cap 20,000, per lot 8,000, 2 lots.",
+      "address": "4DrjHE11k67ooKvj9oHUrzgC5GC8DM5SCobe3KbDd9vN",
+      "user": "AjyrTuhbDfCAws3VHe6a9rzgJjEdJHRnHKSEnPz2ouX5",
+      "agent": "$AGENT",
+      "merchant": "$MERCHANT",
+      "mint": "$TEST_USDC_MINT",
+      "rail": "solana",
+      "totalCap": "20000000000",
+      "maxPerLot": "8000000000",
+      "spent": "0",
+      "reserved": "0",
+      "maxLots": 2,
+      "lotsWon": 0,
+      "expiresAt": 4102444800,
+      "revoked": false
+    },
+    {
+      "_comment": "Mandate B: same user and agent as A, so it may pay A's orders (flow D).",
+      "address": "A3vfPLRP1BRQd9XeiwzwVnSG3tdCakfVf9WeASsHuGut",
+      "user": "AjyrTuhbDfCAws3VHe6a9rzgJjEdJHRnHKSEnPz2ouX5",
+      "agent": "$AGENT",
+      "merchant": "$MERCHANT",
+      "mint": "$TEST_USDC_MINT",
+      "rail": "solana",
+      "totalCap": "10000000000",
+      "maxPerLot": "8000000000",
+      "spent": "0",
+      "reserved": "0",
+      "maxLots": 1,
+      "lotsWon": 0,
+      "expiresAt": 4102444800,
+      "revoked": false
+    },
+    {
+      "_comment": "Revoked: every call with it gets MANDATE_INACTIVE.",
+      "address": "7CDefv9wWFUL3rfi5VCsptz1LY6qwBnLtBV5CRCbjmoG",
+      "user": "AjyrTuhbDfCAws3VHe6a9rzgJjEdJHRnHKSEnPz2ouX5",
+      "agent": "$AGENT",
+      "merchant": "$MERCHANT",
+      "mint": "$TEST_USDC_MINT",
+      "rail": "solana",
+      "totalCap": "10000000000",
+      "maxPerLot": "8000000000",
+      "spent": "0",
+      "reserved": "0",
+      "maxLots": 1,
+      "lotsWon": 0,
+      "expiresAt": 4102444800,
+      "revoked": true
+    },
+    {
+      "_comment": "Card: same user and agent, TBC rail (mock card), cap 20,000, per lot 8,000, 2 lots. register_mandate returns 201 with hold.approvalUrl; open it to approve (or set TBC_MOCK_AUTO_APPROVE=1).",
+      "address": "2FzVfSe9DjRgWbmhQqmPmqR9R1buMRu34PMDxMnH17xB",
+      "user": "AjyrTuhbDfCAws3VHe6a9rzgJjEdJHRnHKSEnPz2ouX5",
+      "agent": "$AGENT",
+      "merchant": "$MERCHANT",
+      "mint": "$TEST_USDC_MINT",
+      "rail": "tbc",
+      "totalCap": "20000000000",
+      "maxPerLot": "8000000000",
+      "spent": "0",
+      "reserved": "0",
+      "maxLots": 2,
+      "lotsWon": 0,
+      "expiresAt": 4102444800,
+      "revoked": false
+    }
+  ]
+}

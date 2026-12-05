@@ -1,0 +1,32 @@
+{
+  "name": "@autobroker/auction",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Sandbox car auction: REST API, rival bots, on-chain BidAuth checks (contract: API.md)",
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "dev": "tsx watch src/main.ts",
+    "signed-call": "tsx scripts/signed-call.ts",
+    "smoke:devnet": "tsx scripts/devnet-smoke.ts",
+    "smoke:devnet:card": "tsx scripts/devnet-card-smoke.ts",
+    "test": "tsx --test test/*.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@autobroker/payments": "workspace:*",
+    "@autobroker/program": "workspace:*",
+    "@autobroker/shared": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@solana/spl-token": "^0.4.15",
+    "@solana/web3.js": "^1.98.0",
+    "bs58": "^6.0.0",
+    "express": "^5.1.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  }
+}
