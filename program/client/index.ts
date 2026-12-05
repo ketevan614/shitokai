@@ -4,7 +4,14 @@
 //   import { mandateVault, mandatePda, getLotSettled } from "@autobroker/program/client";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { BN, EventParser, Program } from "@anchor-lang/core";
+import * as anchor from "@anchor-lang/core";
+import { EventParser, Program } from "@anchor-lang/core";
+
+// Node 22 does not see BN among the package's named exports when it loads the CommonJS build
+// (it is defined through a getter), so take it from the default export when it is missing there.
+type AnchorBN = typeof import("@anchor-lang/core").BN;
+const BN: AnchorBN = (anchor as { BN?: AnchorBN }).BN ?? (anchor as unknown as { default: { BN: AnchorBN } }).default.BN;
+type BN = InstanceType<AnchorBN>;
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import {
   Connection, Keypair, PublicKey, Transaction, type TransactionInstruction,
