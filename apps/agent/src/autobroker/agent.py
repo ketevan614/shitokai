@@ -331,7 +331,14 @@ class Agent:
                        f"lots won {m.lotsWon}/{m.maxLots}, landed-cost limit {m.landedCostLimitTetri // 100} lari, "
                        f"rail {m.rail}, revoked {m.revoked}")
         p = e.personality
+        # Auction events arrive between chat turns, so the earlier conversation can be out of date.
+        lots = "; ".join(f"{t.lotId} {t.status} (our bid ${t.ourBidUsd // 100}, price ${t.currentBidUsd // 100})"
+                         for t in e.tracked.values()) or "none"
+        orders = "; ".join(f"{o.orderId} for {o.lotId}: {o.status}, payment {o.paymentStatus}"
+                           for o in e.orders.values()) or "none"
         return (f"Session state. Mandate: {mandate}. Active personality: {p.id} ({p.name}). "
+                f"Lots right now: {lots}. Orders right now: {orders}. This is the current truth; where the "
+                f"earlier conversation says otherwise (for example 'leading' on a lot that is now lost), it is outdated. "
                 f"Data sources: knowledge base = {e.kb.backend}, auction = sandbox. "
                 f"Personality tone note (style only, not rules): {p.styleNoteKa[:200] or '-'}")
 
