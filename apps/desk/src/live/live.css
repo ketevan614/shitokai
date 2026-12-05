@@ -51,6 +51,7 @@
 
 /* mandate popover */
 .mandate.none .pct { font-size: 15px; }
+.pop-row label .opt { opacity: .55; font-weight: 400; margin-left: 4px; }
 .mandate .amount .v.none { font-size: 13px; white-space: nowrap; }
 .pop-note { margin: 10px 0 0; font-size: 12px; color: var(--ink-faint); line-height: 1.45; }
 .pop-note .mono { font-family: var(--font-mono); }

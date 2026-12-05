@@ -179,7 +179,7 @@ class AnswerIn(BaseModel):
 
 class MandateIn(BaseModel):
     totalCapUsd: int  # cents
-    maxPerLotUsd: int  # cents
+    maxPerLotUsd: int | None = None  # cents; omitted = the whole mandate may go on one car
     maxLots: int = 1
     expiresInMinutes: int = 60
     landedCostLimitGel: int  # tetri
@@ -251,6 +251,7 @@ async def answer(sid: str, body: AnswerIn):
 @app.post("/api/sessions/{sid}/mandate")
 async def create_mandate(sid: str, body: MandateIn):
     e = rt.agent(sid).e
+    body.maxPerLotUsd = body.maxPerLotUsd or body.totalCapUsd
     if min(body.totalCapUsd, body.maxPerLotUsd, body.landedCostLimitGel, body.maxLots, body.expiresInMinutes) <= 0:
         raise ApiError("BAD_MANDATE", "ლიმიტები დადებითი რიცხვები უნდა იყოს")
     if body.maxPerLotUsd > body.totalCapUsd:

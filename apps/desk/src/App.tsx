@@ -187,7 +187,6 @@ function Rail({ page, setPage }: { page: Page; setPage: (p: Page) => void }) {
 // creates it (limits in GEL, converted to USD for the program) and can revoke it.
 
 const DEFAULT_TOTAL_GEL = 55000;
-const DEFAULT_PER_LOT_GEL = 22000;
 
 function MandateChip({ mandate }: { mandate: MandateProps }) {
   const { live, fx } = mandate;
@@ -195,7 +194,9 @@ function MandateChip({ mandate }: { mandate: MandateProps }) {
   const active = !!m && !m.revoked;
   const [open, setOpen] = useState(false);
   const [total, setTotal] = useState(DEFAULT_TOTAL_GEL);
-  const [perLot, setPerLot] = useState(DEFAULT_PER_LOT_GEL);
+  // Empty = no separate per-car limit: the agent may put the whole mandate on one car.
+  const [perLotIn, setPerLotIn] = useState("");
+  const perLot = perLotIn.trim() === "" ? total : Math.max(0, +perLotIn);
   const [rail, setRail] = useState<"tbc" | "solana">("tbc");
   const working = live.busy === "mandate";
 
@@ -266,9 +267,9 @@ function MandateChip({ mandate }: { mandate: MandateProps }) {
                   </div>
                 </div>
                 <div className="pop-row">
-                  <label>{T.maxPerLot}</label>
+                  <label>{T.maxPerLot} <small className="opt">არასავალდებულო</small></label>
                   <div className="dollar-input">
-                    <input type="number" min={0} step={500} value={perLot} onChange={(e) => setPerLot(Math.max(0, +e.target.value))} />
+                    <input type="number" min={0} step={500} value={perLotIn} placeholder="მთელი მანდატი" onChange={(e) => setPerLotIn(e.target.value)} />
                     <span>₾</span>
                   </div>
                 </div>

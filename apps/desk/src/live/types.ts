@@ -120,7 +120,7 @@ export interface RepairPlan {
 export interface RetryResult { paid: boolean; reason?: string; explanationKa?: string; txSig?: string }
 
 export interface MandateInput {
-  totalCapUsd: number; maxPerLotUsd: number; maxLots: number; expiresInMinutes: number; landedCostLimitGel: number;
+  totalCapUsd: number; maxPerLotUsd?: number | null; maxLots: number; expiresInMinutes: number; landedCostLimitGel: number;
   rail: "solana" | "tbc"; allowedFuel: string[]; minYear: number;
 }
 
