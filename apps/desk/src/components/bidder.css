@@ -1,0 +1,43 @@
+/* ---------------- bidder characters ---------------- */
+.bidder { flex: none; overflow: visible; }
+.bidder .bd-body, .bidder .bd-eyes, .bidder .bd-prop, .bidder .bd-ground { transform-box: fill-box; transform-origin: 50% 100%; }
+.bidder .bd-eyes { transform-origin: 50% 50%; animation: bd-blink 4.2s infinite; }
+.bidder .bd-body { animation: bd-breathe 3s ease-in-out infinite; }
+.bidder .bd-ground { transform-origin: 50% 50%; animation: bd-ground 3s ease-in-out infinite; }
+@keyframes bd-breathe { 0%, 100% { transform: translateY(0) scale(1, 1); } 50% { transform: translateY(-1.5px) scale(.985, 1.03); } }
+@keyframes bd-ground { 0%, 100% { transform: scaleX(1); } 50% { transform: scaleX(.93); } }
+@keyframes bd-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+
+/* sniper: almost still, the eyes narrow as it takes aim */
+.bd-sniper .bd-body { animation-duration: 5s; }
+.bd-sniper .bd-eyes { animation: bd-aim 5s infinite; }
+@keyframes bd-aim { 0%, 45%, 80%, 100% { transform: scaleY(1); } 55%, 72% { transform: scaleY(.35); } }
+
+/* disciplined: a steady nod, and the tick on the checklist is drawn again */
+.bd-proxy .bd-body { animation: bd-nod 3.6s ease-in-out infinite; }
+.bd-proxy .bd-tick { stroke-dasharray: 1; animation: bd-tick 3.6s ease-in-out infinite; }
+@keyframes bd-nod { 0%, 60%, 100% { transform: rotate(0); } 72% { transform: rotate(4deg); } 84% { transform: rotate(0); } }
+@keyframes bd-tick { 0%, 25% { stroke-dashoffset: 1; } 45%, 100% { stroke-dashoffset: 0; } }
+
+/* aggressive: bounces on the spot, the flame flickers */
+.bd-aggressive .bd-body { animation: bd-bounce .9s ease-in-out infinite; }
+.bd-aggressive .bd-ground { animation-duration: .9s; }
+.bd-aggressive .bd-prop { animation: bd-flicker .45s ease-in-out infinite alternate; }
+@keyframes bd-bounce { 0%, 100% { transform: translateY(0) rotate(3deg) scale(1.03, .97); } 50% { transform: translateY(-4px) rotate(3deg) scale(.98, 1.03); } }
+@keyframes bd-flicker { from { transform: scale(1, 1) rotate(-4deg); } to { transform: scale(.88, 1.15) rotate(5deg); } }
+
+/* cautious: ducks behind the shield, then looks out again */
+.bd-conservative .bd-prop { animation: bd-shield 4.5s ease-in-out infinite; }
+@keyframes bd-shield { 0%, 55%, 100% { transform: translateY(0); } 68%, 86% { transform: translateY(-9px); } }
+
+/* strategist: tilts its head and weighs the pawn */
+.bd-strategist .bd-body { animation: bd-tilt 4.4s ease-in-out infinite; }
+.bd-strategist .bd-prop { animation: bd-lift 4.4s ease-in-out infinite; }
+@keyframes bd-tilt { 0%, 100% { transform: rotate(0); } 40%, 70% { transform: rotate(-5deg); } }
+@keyframes bd-lift { 0%, 100% { transform: translateY(0); } 40%, 70% { transform: translateY(-4px); } }
+
+/* the user's own style: twirls the pencil */
+.bd-custom .bd-prop { transform-origin: 30% 80%; animation: bd-write 2.4s ease-in-out infinite; }
+@keyframes bd-write { 0%, 100% { transform: rotate(0); } 30% { transform: rotate(-14deg); } 60% { transform: rotate(8deg); } }
+
+@media (prefers-reduced-motion: reduce) { .bidder * { animation: none !important; } }
