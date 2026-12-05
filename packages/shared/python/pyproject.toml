@@ -1,0 +1,19 @@
+[project]
+name = "autobroker-shared"
+version = "0.1.0"
+description = "AutoBroker shared contracts for Python services (mirror of packages/shared/src)"
+requires-python = ">=3.11"
+dependencies = ["pydantic>=2.7"]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["autobroker_shared"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -27,6 +27,8 @@ apps/scraper/.profile/
 .venv/
 __pycache__/
 *.pyc
+.pytest_cache/
+*.egg-info/
 
 # logs, editors, OS
 *.log

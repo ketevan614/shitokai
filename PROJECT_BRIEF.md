@@ -144,16 +144,26 @@ State this mapping in the README. We do not use an AP2 SDK; we implement the ide
 ## 6. Shared contracts (do not change alone)
 
 ### 6.1 Stack
-- **Language:** TypeScript (Node 20+) everywhere except the Solana program (Rust, Anchor).
-- **Monorepo:** pnpm workspaces.
+- **Language:**
+  - **Python 3.12+:** Luka's AI backend (`apps/agent` and the code it calls: firewall, cost
+    engine, policy check, KB search) and Ketevan's scraper and KB loaders (`apps/scraper`).
+  - **TypeScript (Node 20+):** the auction (`apps/auction`) and the web UI (`apps/web`).
+  - **Rust (Anchor):** the Solana program.
+  - Shared contracts exist in both languages: `packages/shared/src` (TS) and
+    `packages/shared/python` (pydantic), kept equal by a test fixture.
+- **Monorepo:** pnpm workspaces for the TS packages. Python services use their own virtual
+  environment (e.g. `apps/scraper/.venv`); the shared package installs into it with
+  `pip install -e packages/shared/python`.
 - **Database:** PostgreSQL 16 with `pgvector` and `pg_trgm`, run by `docker compose`.
-- **LLM:** Claude through the official `@anthropic-ai/sdk`. Model `claude-opus-5-5`,
+- **LLM:** Claude through the official SDK (`anthropic` in Python, `@anthropic-ai/sdk` in TS).
+  Model `claude-opus-5-5`,
   `thinking: {type: "adaptive"}`, set `output_config.effort` explicitly. Notes for agents
   writing this code: no assistant prefill; `tool_choice` `any`/`tool` is rejected on this model
   (use `auto` plus `strict: true` tools); for JSON use structured outputs
   (`output_config.format`). Read the SDK docs before writing calls; do not guess signatures.
-- **MCP:** `@modelcontextprotocol/sdk`.
-- **Chain:** Solana **devnet**, Anchor, `@solana/web3.js`, `@solana/spl-token`.
+- **MCP:** `@modelcontextprotocol/sdk` (TS, auction server), `mcp` (Python, agent client).
+- **Chain:** Solana **devnet**, Anchor, `@solana/web3.js` **1.x** (pin it: npm's default is 3.x,
+  but Anchor's TS client needs 1.x), `@solana/spl-token`; Python side: `solders`.
 - **Web:** Next.js (or Vite + React) with a Solana wallet adapter.
 
 ### 6.2 Repo layout
