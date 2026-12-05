@@ -1,0 +1,16 @@
+{
+  "name": "autobroker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AutoBroker AI - Georgian-speaking agent that buys cars at auction inside an on-chain mandate",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "db:up": "docker compose up -d postgres",
+    "db:down": "docker compose down",
+    "db:reset": "docker compose down -v && docker compose up -d postgres",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test"
+  }
+}

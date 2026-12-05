@@ -1,0 +1,22 @@
+# Local knowledge-base database: PostgreSQL 16 with pgvector (pg_trgm ships with Postgres).
+# Local development credentials only.
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: autobroker-postgres
+    environment:
+      POSTGRES_USER: autobroker
+      POSTGRES_PASSWORD: autobroker
+      POSTGRES_DB: autobroker
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U autobroker -d autobroker"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

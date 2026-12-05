@@ -1,0 +1,30 @@
+# dependencies and build output
+node_modules/
+dist/
+build/
+.next/
+.turbo/
+*.tsbuildinfo
+
+# secrets - never commit real values
+.env
+.env.*
+!.env.example
+
+# Solana keypairs and local chain state
+keys/
+*-keypair.json
+.anchor/
+test-ledger/
+program/target/
+
+# raw scraped snapshots (may contain personal data before cleaning)
+data/raw/
+# browser profile used by the scraper
+apps/scraper/.profile/
+
+# logs, editors, OS
+*.log
+.vscode/
+.idea/
+.DS_Store
