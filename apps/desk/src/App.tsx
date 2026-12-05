@@ -173,7 +173,6 @@ interface MandateProps { live: Live; fx: number }
 function Rail({ page, setPage }: { page: Page; setPage: (p: Page) => void }) {
   return (
     <aside className="rail" aria-label="Primary">
-      <div className="brand" title="AutoBroker">a</div>
       <button className="rail-btn" aria-current={page === "chat"} onClick={() => setPage("chat")} title={T.chat}><IconChat /></button>
       <button className="rail-btn" aria-current={page === "lots"} onClick={() => setPage("lots")} title={T.lots}><IconCatalogue /></button>
       <div className="rail-spacer" />
