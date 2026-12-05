@@ -1,0 +1,1446 @@
+{
+  "address": "HxQ8h4dENXL4RrkFE3TnUCJLyVSnxqwZ4Hy4BTrFHPPC",
+  "metadata": {
+    "name": "mandate_vault",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "AutoBroker mandate vault: the user's signed spending limits for an AI agent, enforced on chain"
+  },
+  "instructions": [
+    {
+      "name": "authorize_bid",
+      "docs": [
+        "Agent reserves up to `amount` for one lot (create or raise). Never above the per-lot limit."
+      ],
+      "discriminator": [
+        220,
+        173,
+        22,
+        95,
+        40,
+        150,
+        167,
+        123
+      ],
+      "accounts": [
+        {
+          "name": "agent",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "mandate"
+          ]
+        },
+        {
+          "name": "mandate",
+          "writable": true
+        },
+        {
+          "name": "bid_auth",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  105,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mandate"
+              },
+              {
+                "kind": "arg",
+                "path": "lot_id_hash"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "lot_id_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "authorize_bid_cosigned",
+      "docs": [
+        "Same, co-signed by the user: may go above the per-lot limit, never above the total cap."
+      ],
+      "discriminator": [
+        169,
+        41,
+        210,
+        131,
+        166,
+        95,
+        60,
+        107
+      ],
+      "accounts": [
+        {
+          "name": "agent",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "mandate"
+          ]
+        },
+        {
+          "name": "user",
+          "signer": true,
+          "relations": [
+            "mandate"
+          ]
+        },
+        {
+          "name": "mandate",
+          "writable": true
+        },
+        {
+          "name": "bid_auth",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  105,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "mandate"
+              },
+              {
+                "kind": "arg",
+                "path": "lot_id_hash"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "lot_id_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "create_mandate",
+      "docs": [
+        "User signs the mandate. On the Solana rail the whole cap moves into the vault."
+      ],
+      "discriminator": [
+        230,
+        170,
+        158,
+        68,
+        33,
+        169,
+        16,
+        158
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "mandate",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  110,
+                  100,
+                  97,
+                  116,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "user"
+              },
+              {
+                "kind": "arg",
+                "path": "args.mandate_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "user_token",
+          "writable": true
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "mandate"
+              },
+              {
+                "kind": "account",
+                "path": "token_program"
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "token_program"
+        },
+        {
+          "name": "associated_token_program",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "args",
+          "type": {
+            "defined": {
+              "name": "CreateMandateArgs"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "record_refund",
+      "docs": [
+        "Merchant gives money back. Solana rail: merchant -> vault. Both rails: `spent` goes down."
+      ],
+      "discriminator": [
+        115,
+        222,
+        234,
+        70,
+        160,
+        182,
+        220,
+        149
+      ],
+      "accounts": [
+        {
+          "name": "merchant",
+          "signer": true,
+          "relations": [
+            "mandate"
+          ]
+        },
+        {
+          "name": "mandate",
+          "writable": true
+        },
+        {
+          "name": "mint",
+          "relations": [
+            "mandate"
+          ]
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "mandate"
+              },
+              {
+                "kind": "account",
+                "path": "token_program"
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "merchant_token",
+          "writable": true
+        },
+        {
+          "name": "token_program"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "release_bid",
+      "docs": [
+        "Agent (walking away) or merchant (lost or unpaid lot) frees the reservation."
+      ],
+      "discriminator": [
+        233,
+        17,
+        38,
+        145,
+        210,
+        132,
+        249,
+        220
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true
+        },
+        {
+          "name": "mandate",
+          "writable": true,
+          "relations": [
+            "bid_auth"
+          ]
+        },
+        {
+          "name": "bid_auth",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "revoke",
+      "docs": [
+        "Kill switch: no new or raised authorizations from now on."
+      ],
+      "discriminator": [
+        170,
+        23,
+        31,
+        34,
+        133,
+        173,
+        93,
+        242
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "signer": true,
+          "relations": [
+            "mandate"
+          ]
+        },
+        {
+          "name": "mandate",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "set_audit_root",
+      "docs": [
+        "Agent anchors the latest hash of its off-chain audit log."
+      ],
+      "discriminator": [
+        16,
+        205,
+        23,
+        223,
+        9,
+        107,
+        190,
+        23
+      ],
+      "accounts": [
+        {
+          "name": "agent",
+          "signer": true,
+          "relations": [
+            "mandate"
+          ]
+        },
+        {
+          "name": "mandate",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "root",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "settle_lot",
+      "docs": [
+        "Agent pays for a won lot. Solana rail: vault -> merchant. TBC rail: records the payment only.",
+        "Allowed after a revoke (the lot was authorized before it), not after expiry."
+      ],
+      "discriminator": [
+        21,
+        3,
+        57,
+        120,
+        104,
+        167,
+        119,
+        214
+      ],
+      "accounts": [
+        {
+          "name": "agent",
+          "signer": true,
+          "relations": [
+            "mandate"
+          ]
+        },
+        {
+          "name": "mandate",
+          "writable": true,
+          "relations": [
+            "bid_auth"
+          ]
+        },
+        {
+          "name": "bid_auth",
+          "writable": true
+        },
+        {
+          "name": "mint",
+          "relations": [
+            "mandate"
+          ]
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "mandate"
+              },
+              {
+                "kind": "account",
+                "path": "token_program"
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "merchant_token",
+          "writable": true
+        },
+        {
+          "name": "token_program"
+        }
+      ],
+      "args": [
+        {
+          "name": "final_amount",
+          "type": "u64"
+        },
+        {
+          "name": "payment_ref",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "withdraw",
+      "docs": [
+        "User takes back what is left in the vault: after expiry, or after a revoke once no bid is",
+        "reserved."
+      ],
+      "discriminator": [
+        183,
+        18,
+        70,
+        156,
+        148,
+        109,
+        161,
+        34
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "signer": true,
+          "relations": [
+            "mandate"
+          ]
+        },
+        {
+          "name": "mandate",
+          "writable": true
+        },
+        {
+          "name": "mint",
+          "relations": [
+            "mandate"
+          ]
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "mandate"
+              },
+              {
+                "kind": "account",
+                "path": "token_program"
+              },
+              {
+                "kind": "account",
+                "path": "mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "user_token",
+          "writable": true
+        },
+        {
+          "name": "token_program"
+        }
+      ],
+      "args": []
+    }
+  ],
+  "accounts": [
+    {
+      "name": "BidAuth",
+      "discriminator": [
+        13,
+        232,
+        107,
+        230,
+        153,
+        203,
+        175,
+        20
+      ]
+    },
+    {
+      "name": "Mandate",
+      "discriminator": [
+        113,
+        216,
+        98,
+        159,
+        185,
+        63,
+        55,
+        18
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "AuditRootSet",
+      "discriminator": [
+        7,
+        60,
+        222,
+        144,
+        16,
+        222,
+        79,
+        93
+      ]
+    },
+    {
+      "name": "BidAuthorized",
+      "discriminator": [
+        145,
+        36,
+        185,
+        231,
+        52,
+        49,
+        19,
+        131
+      ]
+    },
+    {
+      "name": "BidReleased",
+      "discriminator": [
+        240,
+        28,
+        254,
+        1,
+        179,
+        13,
+        163,
+        243
+      ]
+    },
+    {
+      "name": "LotSettled",
+      "discriminator": [
+        87,
+        217,
+        89,
+        245,
+        32,
+        86,
+        22,
+        175
+      ]
+    },
+    {
+      "name": "MandateCreated",
+      "discriminator": [
+        140,
+        30,
+        209,
+        254,
+        5,
+        128,
+        147,
+        113
+      ]
+    },
+    {
+      "name": "MandateRevoked",
+      "discriminator": [
+        228,
+        111,
+        181,
+        60,
+        204,
+        58,
+        131,
+        28
+      ]
+    },
+    {
+      "name": "RefundRecorded",
+      "discriminator": [
+        211,
+        189,
+        39,
+        165,
+        240,
+        5,
+        113,
+        91
+      ]
+    },
+    {
+      "name": "Withdrawn",
+      "discriminator": [
+        20,
+        89,
+        223,
+        198,
+        194,
+        124,
+        219,
+        13
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "OverPerLot",
+      "msg": "Bid is above the mandate's per-lot limit"
+    },
+    {
+      "code": 6001,
+      "name": "OverTotalCap",
+      "msg": "Spent plus reserved would exceed the mandate's total cap"
+    },
+    {
+      "code": 6002,
+      "name": "Expired",
+      "msg": "Mandate has expired"
+    },
+    {
+      "code": 6003,
+      "name": "Revoked",
+      "msg": "Mandate was revoked by the user"
+    },
+    {
+      "code": 6004,
+      "name": "WrongAgent",
+      "msg": "Signer is not the agent named in the mandate"
+    },
+    {
+      "code": 6005,
+      "name": "TooManyLots",
+      "msg": "Mandate has already won its maximum number of lots"
+    },
+    {
+      "code": 6006,
+      "name": "OverAuthorized",
+      "msg": "Amount is above what the bid authorization allows"
+    },
+    {
+      "code": 6007,
+      "name": "ZeroCap",
+      "msg": "Total cap must be greater than zero"
+    },
+    {
+      "code": 6008,
+      "name": "ExpiryInPast",
+      "msg": "Expiry must be in the future"
+    },
+    {
+      "code": 6009,
+      "name": "InvalidLimits",
+      "msg": "Per-lot limit must be between 1 and the total cap, and max lots at least 1"
+    },
+    {
+      "code": 6010,
+      "name": "ZeroAmount",
+      "msg": "Amount must be greater than zero"
+    },
+    {
+      "code": 6011,
+      "name": "NotARaise",
+      "msg": "A bid authorization can only be raised"
+    },
+    {
+      "code": 6012,
+      "name": "BidNotActive",
+      "msg": "Bid authorization is not active"
+    },
+    {
+      "code": 6013,
+      "name": "WrongMandate",
+      "msg": "Bid authorization belongs to another mandate"
+    },
+    {
+      "code": 6014,
+      "name": "WrongMerchant",
+      "msg": "Account does not belong to the mandate's merchant"
+    },
+    {
+      "code": 6015,
+      "name": "WrongMint",
+      "msg": "Token mint does not match the mandate"
+    },
+    {
+      "code": 6016,
+      "name": "WrongUser",
+      "msg": "Signer is not the user who created the mandate"
+    },
+    {
+      "code": 6017,
+      "name": "Unauthorized",
+      "msg": "Only the mandate's agent or merchant can release a bid"
+    },
+    {
+      "code": 6018,
+      "name": "RefundTooLarge",
+      "msg": "Refund is larger than the amount spent"
+    },
+    {
+      "code": 6019,
+      "name": "StillActive",
+      "msg": "Mandate is still active: revoke it or wait for expiry"
+    },
+    {
+      "code": 6020,
+      "name": "ReservedOutstanding",
+      "msg": "Bids are still reserved: release them or wait for expiry"
+    },
+    {
+      "code": 6021,
+      "name": "MathOverflow",
+      "msg": "Arithmetic overflow"
+    }
+  ],
+  "types": [
+    {
+      "name": "AuditRootSet",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "mandate",
+            "type": "pubkey"
+          },
+          {
+            "name": "root",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "BidAuth",
+      "docs": [
+        "The agent's authorization to bid up to `amount` on one lot (AP2 \"cart mandate\").",
+        "PDA: [\"bid\", mandate, lot_id_hash], where lot_id_hash = sha256(utf8(lotId))."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "mandate",
+            "type": "pubkey"
+          },
+          {
+            "name": "lot_id_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "status",
+            "type": {
+              "defined": {
+                "name": "BidStatus"
+              }
+            }
+          },
+          {
+            "name": "cosigned",
+            "type": "bool"
+          },
+          {
+            "name": "final_amount",
+            "docs": [
+              "Set by settle_lot."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "payment_ref",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "BidAuthorized",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "mandate",
+            "type": "pubkey"
+          },
+          {
+            "name": "lot_id_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "delta",
+            "type": "u64"
+          },
+          {
+            "name": "cosigned",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "BidReleased",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "mandate",
+            "type": "pubkey"
+          },
+          {
+            "name": "lot_id_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "released_by",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "BidStatus",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Active"
+          },
+          {
+            "name": "Released"
+          },
+          {
+            "name": "Settled"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CreateMandateArgs",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "mandate_id",
+            "type": "u64"
+          },
+          {
+            "name": "rail",
+            "type": {
+              "defined": {
+                "name": "Rail"
+              }
+            }
+          },
+          {
+            "name": "agent",
+            "type": "pubkey"
+          },
+          {
+            "name": "merchant",
+            "type": "pubkey"
+          },
+          {
+            "name": "total_cap",
+            "type": "u64"
+          },
+          {
+            "name": "max_per_lot",
+            "type": "u64"
+          },
+          {
+            "name": "max_lots",
+            "type": "u16"
+          },
+          {
+            "name": "expires_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "LotSettled",
+      "docs": [
+        "The auction verifies payments with this event (apps/auction/API.md, pay_order)."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "mandate",
+            "type": "pubkey"
+          },
+          {
+            "name": "lot_id_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "final_amount",
+            "type": "u64"
+          },
+          {
+            "name": "payment_ref",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "merchant",
+            "type": "pubkey"
+          },
+          {
+            "name": "rail",
+            "type": {
+              "defined": {
+                "name": "Rail"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Mandate",
+      "docs": [
+        "The user's signed limits for one agent and one merchant (AP2 \"intent mandate\").",
+        "PDA: [\"mandate\", user, mandate_id (u64 little-endian)]."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "user",
+            "type": "pubkey"
+          },
+          {
+            "name": "agent",
+            "type": "pubkey"
+          },
+          {
+            "name": "merchant",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "mandate_id",
+            "type": "u64"
+          },
+          {
+            "name": "rail",
+            "type": {
+              "defined": {
+                "name": "Rail"
+              }
+            }
+          },
+          {
+            "name": "total_cap",
+            "docs": [
+              "All amounts are test-USDC base units (6 decimals)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "max_per_lot",
+            "type": "u64"
+          },
+          {
+            "name": "spent",
+            "type": "u64"
+          },
+          {
+            "name": "reserved",
+            "type": "u64"
+          },
+          {
+            "name": "max_lots",
+            "type": "u16"
+          },
+          {
+            "name": "lots_won",
+            "type": "u16"
+          },
+          {
+            "name": "expires_at",
+            "docs": [
+              "Unix seconds. At and after this time nothing can be authorized or settled."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "revoked",
+            "type": "bool"
+          },
+          {
+            "name": "audit_root",
+            "docs": [
+              "Latest hash of the off-chain audit log."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MandateCreated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "mandate",
+            "type": "pubkey"
+          },
+          {
+            "name": "user",
+            "type": "pubkey"
+          },
+          {
+            "name": "agent",
+            "type": "pubkey"
+          },
+          {
+            "name": "merchant",
+            "type": "pubkey"
+          },
+          {
+            "name": "rail",
+            "type": {
+              "defined": {
+                "name": "Rail"
+              }
+            }
+          },
+          {
+            "name": "total_cap",
+            "type": "u64"
+          },
+          {
+            "name": "max_per_lot",
+            "type": "u64"
+          },
+          {
+            "name": "max_lots",
+            "type": "u16"
+          },
+          {
+            "name": "expires_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MandateRevoked",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "mandate",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Rail",
+      "docs": [
+        "How a won lot is paid. Borsh-encoded as one byte: 0 = Solana (test USDC from the vault),",
+        "1 = TBC (card, paid off chain; settle_lot only records it)."
+      ],
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Solana"
+          },
+          {
+            "name": "Tbc"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RefundRecorded",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "mandate",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "rail",
+            "type": {
+              "defined": {
+                "name": "Rail"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Withdrawn",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "mandate",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          }
+        ]
+      }
+    }
+  ]
+}
