@@ -39,7 +39,7 @@ class FakeKB:
     def customs_cost(self, year, cc, fuel, now_year=None):
         return CustomsResult(totalTetri=300_000, parts={}, ruleIds=["customs_rule:1"])
 
-    def shipping_cost(self, location):
+    def shipping_cost(self, location, body_type=None):
         return ShippingResult(usTransportCents=80_000, oceanCents=120_000, recordIds=["shipping:1"])
 
     def auction_fee(self, bid_cents):  # step function: band edge at $5000

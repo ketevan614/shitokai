@@ -44,6 +44,9 @@ class Runtime:
     def __init__(self) -> None:
         self.kb, self.chain, self.llm = get_kb(), get_chain(), get_llm()
         self.auction = get_auction(self.chain)
+        if getattr(self.kb.rows, "backend", "mock") != "mock":
+            from .auction import mock as mock_auction
+            mock_auction.FEE_SCHEDULE = lambda bid_cents: self.kb.auction_fee(bid_cents).feeCents
         self.store = PersonalityStore()
         self.agents: dict[str, Agent] = {}
 

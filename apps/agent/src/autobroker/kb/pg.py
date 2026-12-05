@@ -124,7 +124,7 @@ class PgRows:
         rows = self._cached(("parts", model_id), lambda: self._query(
             "select id, model_id, year_from, year_to, part_code, condition, price_tetri, title_ka,"
             " source_id, observed_at, untrusted from part_price"
-            " where model_id = %s and price_tetri is not null order by id",
+            " where model_id = %s and price_tetri is not null and is_active order by id",
             (model_id,),
         ))
         return [r for r in rows if r["part_code"] == part_code]
@@ -159,14 +159,14 @@ class PgRows:
     def resale_rows(self, model_id: int) -> list[dict]:
         return self._cached(("resale", model_id), lambda: self._query(
             "select id, model_id, year, engine_cc, fuel, odometer_km, price_tetri, customs_cleared,"
-            " observed_at, source_id from resale_listing where model_id = %s order by id",
+            " observed_at, source_id from resale_listing where model_id = %s and is_active order by id",
             (model_id,),
         ))
 
     def part_titles(self) -> list[dict]:
         return self._cached("titles", lambda: self._query(
             "select id, model_id, part_code, title_ka, untrusted from part_price"
-            " where title_ka is not null order by id"
+            " where title_ka is not null and is_active order by id"
         ))
 
     def latest_fx(self) -> Decimal | None:

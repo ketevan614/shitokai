@@ -34,7 +34,7 @@ PART_EN = {
     "airbag_driver": "driver airbag (steering wheel)", "airbag_passenger": "passenger airbag (dashboard)",
     "suspension_front": "front shock absorber (suspension)", "suspension_rear": "rear shock absorber (suspension)",
 }
-OWN_TABLES = ("part_price", "resale_listing")
+OWN_TABLES = ("part_price", "resale_listing", "labor_price", "customs_rule", "shipping_rate", "auction_fee_rule")
 
 
 def lari(tetri: float) -> str:
@@ -52,7 +52,7 @@ def build(cur) -> list[dict]:
     docs: list[dict] = []
 
     cur.execute("select id, model_id, part_code, condition, price_tetri, year_from, year_to from part_price"
-                " where price_tetri is not null and model_id is not null")
+                " where price_tetri is not null and model_id is not null and is_active")
     groups: dict[tuple, list] = defaultdict(list)
     for r in cur.fetchall():
         groups[(r[1], r[2], r[3])].append(r)
@@ -72,7 +72,7 @@ def build(cur) -> list[dict]:
                      "text_norm": norm, "model_id": mid, "part_code": part})
 
     cur.execute("select id, model_id, year, fuel, price_tetri, odometer_km from resale_listing"
-                " where customs_cleared is true and price_tetri is not null and model_id is not null and year is not null")
+                " where customs_cleared is true and price_tetri is not null and model_id is not null and year is not null and is_active")
     cars: dict[tuple, list] = defaultdict(list)
     for r in cur.fetchall():
         cars[(r[1], r[2], r[3])].append(r)
@@ -87,7 +87,67 @@ def build(cur) -> list[dict]:
         norm = normalize(" ".join([make, model, *(aliases or []), str(year), fuel or "", "customs cleared resale market price"]))
         docs.append({"kind": "car", "ref_table": "resale_listing", "ref_id": min(r[0] for r in rows), "text_ka": text,
                      "text_norm": norm, "model_id": mid, "part_code": None})
+    docs += reference_docs(cur)
     return docs
+
+
+JOB_EN = {"paint_panel": "painting one body panel", "body_straighten_light": "light body straightening (dent repair)",
+          "body_straighten_heavy": "heavy body straightening (welded panel)", "alignment": "wheel alignment",
+          "mechanical_diag": "computer and mechanical diagnostics", "frame_pull": "frame pulling on a bench",
+          "airbag_reset": "airbag system reset", "hybrid_battery_swap": "hybrid battery replacement labour"}
+
+
+def reference_docs(cur) -> list[dict]:
+    """Labour, customs, shipping and auction-fee facts: one document per thing a person asks about."""
+    def doc(kind, table, ref_id, text, extra_norm="", job=None):
+        return {"kind": kind, "ref_table": table, "ref_id": ref_id, "text_ka": text,
+                "text_norm": normalize(text + " " + extra_norm)[:900], "model_id": None, "part_code": None, "job_code": job}
+    out: list[dict] = []
+
+    cur.execute("select id, job_code, price_low_tetri, price_high_tetri from labor_price"
+                " where price_low_tetri is not null and price_high_tetri is not null order by id")
+    jobs: dict[str, list] = defaultdict(list)
+    for r in cur.fetchall():
+        jobs[r[1]].append(r)
+    for job, rows in jobs.items():
+        low, high = min(r[2] for r in rows), max(r[3] for r in rows)
+        out.append(doc("labor", "labor_price", rows[0][0],
+                       f"Repair labour in Georgia, {JOB_EN.get(job, job.replace('_', ' '))} ({job}): "
+                       f"{lari(low)}-{lari(high)} GEL per job, from {len(rows)} price records",
+                       "labor labour workshop work cost khelosani samushao", job))
+
+    cur.execute("select id, component, fuel, age_from, age_to, formula from customs_rule order by id")
+    for rid, comp, fuel, a0, a1, f in cur.fetchall():
+        f = f or {}
+        who = "all cars" if fuel in (None, "any") else f"{fuel} cars"
+        age = f"aged {a0}-{a1} years" if a1 is not None and a1 < 99 else (f"aged {a0} years and older" if a0 else "of any age")
+        if "pct_of_excise" in f:
+            rule = f"{abs(f['pct_of_excise'])}% off the excise"
+        elif "flat_tetri" in f:
+            rule = f"flat {lari(f['flat_tetri'])} GEL"
+        else:
+            rule = f"{f.get('per_cc_tetri', 0) / 100:.2f} GEL per cm3 of engine volume"
+            if f.get("age_surcharge_pct_per_year"):
+                rule += f", plus {f['age_surcharge_pct_per_year']}% for each year of age"
+        out.append(doc("customs_note", "customs_rule", rid,
+                       f"Georgia customs clearance, {comp.replace('_', ' ')} for {who} {age}: {rule}",
+                       "customs clearance import tax ganbazheba aktsizi"))
+
+    cur.execute("select id, us_location, us_port, us_transport_usd_cents, ocean_usd_cents, vehicle_class from shipping_rate order by id")
+    for rid, loc, port, land, ocean, cls in cur.fetchall():
+        out.append(doc("guide", "shipping_rate", rid,
+                       f"Shipping a {cls or 'sedan'} from {loc}, USA to Poti, Georgia: inland transport to port {port} "
+                       f"${land // 100}, ocean freight ${ocean // 100}, total ${(land + ocean) // 100}",
+                       "shipping transport freight container delivery cost transportireba"))
+
+    cur.execute("select id, bid_from_cents, bid_to_cents, fee_flat_cents, fee_pct from auction_fee_rule order by bid_from_cents nulls first")
+    rows = cur.fetchall()
+    if rows:
+        bands = "; ".join((f"${r[1] // 100}-{r[2] // 100}: ${r[3] // 100}" if r[3] is not None and r[2] is not None
+                           else f"from ${r[1] // 100}: {r[4]}% of the bid") for r in rows)
+        out.append(doc("guide", "auction_fee_rule", rows[0][0], f"Auction buyer fee by winning bid: {bands}",
+                       "auction buyer fee commission schedule sakomisio"))
+    return out
 
 
 def main() -> None:
@@ -95,10 +155,12 @@ def main() -> None:
     with psycopg.connect(settings().database_url, connect_timeout=15) as conn:
         cur = conn.cursor()
         docs = build(cur)
-        print(len(docs), "documents:", sum(d["kind"] == "part" for d in docs), "part,",
-              sum(d["kind"] == "car" for d in docs), "car")
+        kinds = defaultdict(int)
+        for d in docs:
+            kinds[d["kind"]] += 1
+        print(len(docs), "documents:", dict(kinds))
         if dry:
-            for d in docs[:2] + docs[-2:]:
+            for d in [x for x in docs if x['kind'] not in ('part', 'car')]:
                 print(d["text_ka"][:160], "|", d["text_norm"][:120])
             return
         vectors: list[list[float]] = []
@@ -109,10 +171,11 @@ def main() -> None:
         # One transaction: readers see either the old set or the new one.
         cur.execute("delete from kb_doc where ref_table = any(%s)", (list(OWN_TABLES),))
         cur.executemany(
-            "insert into kb_doc (kind, ref_table, ref_id, text_ka, text_norm, embedding, model_id, part_code, untrusted)"
-            " values (%s, %s, %s, %s, %s, %s::vector, %s, %s, true)",
+            "insert into kb_doc (kind, ref_table, ref_id, text_ka, text_norm, embedding, model_id, part_code, job_code, untrusted)"
+            " values (%s, %s, %s, %s, %s, %s::vector, %s, %s, %s, true)",
             [(d["kind"], d["ref_table"], d["ref_id"], d["text_ka"], d["text_norm"],
-              "[" + ",".join(f"{x:.6f}" for x in v) + "]", d["model_id"], d["part_code"]) for d, v in zip(docs, vectors)])
+              "[" + ",".join(f"{x:.6f}" for x in v) + "]", d["model_id"], d["part_code"], d.get("job_code"))
+             for d, v in zip(docs, vectors)])
         conn.commit()
         print("written", len(docs))
 

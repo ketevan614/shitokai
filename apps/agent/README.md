@@ -39,8 +39,8 @@ A chat turn on the chat model costs about $0.05; the photo and screening calls a
 |---|---|
 | Cost engine, ranking, bidding logic, policy check, audit log, firewall | real code, tested |
 | Chat agent on Claude | real |
-| Knowledge base data | **live** when `DATABASE_URL` points at the team's hosted Postgres (Supabase): resale listings (myauto.ge) and part prices (myparts.ge), about 9,900 and 13,300 rows. Labour, customs, shipping and auction-fee tables are empty there, so those four come from the hand-made seed (`kb/fixtures/kb.json`) and are marked `MOCK_DATA` on every cost line. Free-text search reads `kb_doc`: 1,141 English summary documents (785 part-price, 356 market-price) built and embedded by `scripts/build_kb_docs.py`; re-run it after the scraper adds data |
-| Customs rules | excise rates, hybrid rule and age counting are from the law text (matsne.gov.ge, document 6826443, in force 2 April 2026). The import-duty formula and the fixed fees come from broker calculators and are not verified against rs.ge |
+| Knowledge base data | **live** when `DATABASE_URL` points at the team's hosted Postgres (Supabase): resale listings (myauto.ge), part prices (myparts.ge), repair labour (three 2019 public procurement contracts, inflated to 2026), customs rules, US-to-Poti shipping rates and the Copart buyer-fee table. Only active listings are read. No table falls back to the seed any more. Free-text search reads `kb_doc`: 1,170 English summary documents (part prices, market prices, labour, customs rules, shipping routes, fee table) built and embedded by `scripts/build_kb_docs.py`; re-run it after the scraper adds data |
+| Customs rules | from the database: excise 1.50 / 4.50 GEL per cm3 (age 0-6 / 7+), hybrid -60% up to 6 years, electric 0, import duty 0.05 GEL per cm3 + 5% per year, flat fee 150 GEL. Excise matches the law text (matsne.gov.ge, document 6826443); import duty and the fee come from secondary sources |
 | Auction | **mock** (`auction/mock.py`) following `apps/auction/API.md`. The signed MCP client (`auction/mcp_client.py`) is written and has never connected to the real server; the API process does not start in `mcp` mode yet |
 | Solana | **mock** (`chain.py::MockChain`, same checks and error names as `program/`). The real program exists on devnet; `SolanaChain` is still a placeholder (needs a Python client and the team's `keys/`) |
 | TBC card rail | mock, through the mock auction |
@@ -94,7 +94,7 @@ questions in chat:
 3. one SQL statement fuses a vector match and a trigram spelling match (reciprocal rank fusion);
 4. documents that agree with the question's year, fuel and new/used come first.
 
-On 14 test questions (English and transliterated Georgian) the right document was first in 14.
+On 22 test questions (English and transliterated Georgian; parts, market prices, labour, customs, shipping, fees) the right document was first in 22. Exact customs sums come from the `customs_quote` tool, not from search.
 
 ### Bidding (`strategy.py`, `personalities.py`)
 - Rival model: the highest rival price is log-normal, fitted to past hammer prices for the model when the auction has at least three, else a prior tied to the car's break-even.
@@ -137,8 +137,9 @@ uv run pytest tests/test_assess.py tests/test_kb.py tests/test_auction.py tests/
 
 ## Known limits
 
-- Resale and part prices are live scraped data; labour, shipping, auction fees and customs rules are a hand-made seed (customs excise from the law text). With `KB_MODE=mock` everything is the seed.
-- The mock auction's starting bids and rival limits are invented.
+- All knowledge-base tables are live data. Labour prices are 2019 government procurement prices inflated at 7% a year, so they are likely below private body-shop prices. With `KB_MODE=mock` everything is the hand-made seed.
+- An SUV shipped from a city with no SUV rate uses the sedan rate plus the largest SUV premium in the table, flagged on the cost line.
+- The mock auction's starting bids and rival limits are invented; with the live database it charges the database's fee table, so invoice and estimate agree.
 - Real auction and Solana paths are written against the contracts but untested end to end.
 - The mock auction is one shared instance: two browser sessions bid in the same auction.
 - Photo assessment has run live on one pair of photos only (LOT-0001 carries two public-domain, CC0, rear-end

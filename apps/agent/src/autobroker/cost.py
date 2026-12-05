@@ -107,7 +107,7 @@ class CostModel:
             self.notes.append("CUSTOMS_RULES_MISSING")
             confidence = "low"
 
-        ship = kb.shipping_cost(lot.location)
+        ship = kb.shipping_cost(lot.location, body_type)
         if ship is None:
             self.us_transport_cents = self.ocean_cents = 0
             self.notes.append("SHIPPING_RATE_MISSING")

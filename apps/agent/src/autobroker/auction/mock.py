@@ -102,9 +102,17 @@ def _sha_hex(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+# When set (the API process sets it to the knowledge base's auction-fee table), the mock charges
+# that schedule, so the invoice and the agent's cost estimate use the same fee.
+FEE_SCHEDULE: Callable[[int], int] | None = None
+
+
 def mock_fee_quote(bid_usd: int) -> FeeQuote:
-    """MOCK fees: a band table plus the flat broker fee."""
-    fee = next((f for limit, f in MOCK_AUCTION_FEE_BANDS if bid_usd < limit), MOCK_AUCTION_FEE_TOP)
+    """MOCK fees: FEE_SCHEDULE if set, else a band table; plus the flat broker fee."""
+    if FEE_SCHEDULE is not None:
+        fee = FEE_SCHEDULE(bid_usd)
+    else:
+        fee = next((f for limit, f in MOCK_AUCTION_FEE_BANDS if bid_usd < limit), MOCK_AUCTION_FEE_TOP)
     total = bid_usd + fee + BROKER_FEE_USD
     return FeeQuote(bidUsd=bid_usd, auctionFeeUsd=fee, brokerFeeUsd=BROKER_FEE_USD, totalUsd=total,
                     totalBaseUnits=str(cents_to_usdc_units(total)))

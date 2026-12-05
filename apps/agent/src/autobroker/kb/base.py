@@ -185,6 +185,14 @@ def _formula(rule: dict) -> dict:
     return json.loads(f) if isinstance(f, str) else f
 
 
+SUV_BODY_TYPES = {"suv", "crossover", "pickup", "minivan", "van"}
+
+
+def _place_key(location: str) -> frozenset[str]:
+    """"CA - Los Angeles" and "Los Angeles, CA" are the same place."""
+    return frozenset(normalize(location).split())
+
+
 def _state(location: str) -> str:
     return location.split(" - ")[0].strip().lower()
 
@@ -195,6 +203,21 @@ _FUEL_WORDS = {"hybrid": "hybrid", "hibridi": "hybrid", "petrol": "petrol", "gas
                "diesel": "diesel", "dizeli": "diesel", "electric": "electric", "elektro": "electric", "ev": "electric"}
 _CONDITION_WORDS = {"used": "used", "second": "used", "secondhand": "used", "meoradi": "used",
                     "new": "new", "akhali": "new", "brand": "new"}
+
+
+TOPIC_KINDS = ("labor", "customs_note", "guide")
+_TOPIC_WORDS = {
+    "customs_note": {"customs", "excise", "duty", "clearance", "tax", "ganbazheba", "ganbazhebis", "aktsizi"},
+    "guide": {"shipping", "ship", "freight", "ocean", "container", "transport", "delivery", "port", "fee", "fees",
+              "commission", "transportireba", "sakomisio"},
+    "labor": {"labor", "labour", "painting", "paint", "straightening", "alignment", "diagnostics", "workshop",
+              "khelosani", "sheghebva"},
+}
+
+
+def _topic_kind(text_norm: str) -> str | None:
+    words = set(text_norm.split())
+    return next((kind for kind, keys in _TOPIC_WORDS.items() if words & keys), None)
 
 
 def _query_facts(text_norm: str) -> dict:
@@ -347,9 +370,9 @@ class KnowledgeBase:
         note: str | None = None
         chosen = [r for r in rows if body_type and r.get("body_type") == body_type]
         if not chosen:
-            # No row for this body type: generic rows (body_type null) first, then anything.
-            chosen = [r for r in rows if r.get("body_type") is None] or rows
-            if body_type and any(r.get("body_type") is not None for r in chosen):
+            # No row for this body type: generic rows (body_type null or "any") first, then anything.
+            chosen = [r for r in rows if r.get("body_type") in (None, "any")] or rows
+            if body_type and any(r.get("body_type") not in (None, "any") for r in chosen):
                 note = "any_body_type"
         low = min(int(r["price_low_tetri"]) for r in chosen)
         high = max(int(r["price_high_tetri"]) for r in chosen)
@@ -495,12 +518,36 @@ class KnowledgeBase:
         """Fuel-specific beats 'any'; then the newest valid_from; then the highest id."""
         return (rule.get("fuel") != "any", str(rule.get("valid_from") or ""), int(rule["id"]))
 
-    def shipping_cost(self, us_location: str) -> ShippingResult | None:
-        rows = self.rows.shipping_rows()
-        if not rows:
+    def shipping_cost(self, us_location: str, body_type: str | None = None) -> ShippingResult | None:
+        every = self.rows.shipping_rows()
+        if not every:
             return None
+        # Rates are per vehicle class. An SUV uses SUV rows where the table has them; where it has
+        # none for the route, the sedan rate plus the largest SUV premium seen on any route.
+        suv = (body_type or "").lower() in SUV_BODY_TYPES
+        classed = [r for r in every if (r.get("vehicle_class") or "sedan") == ("suv" if suv else "sedan")]
+        base = [r for r in every if (r.get("vehicle_class") or "sedan") == "sedan"] or every
         want = (us_location or "").strip().lower()
-        row = next((r for r in rows if (r.get("us_location") or "").strip().lower() == want), None)
+        want_key = _place_key(want)
+
+        def exact(pool: list[dict]) -> dict | None:
+            return next((r for r in pool if _place_key(r.get("us_location") or "") == want_key), None)
+
+        row = exact(classed)
+        premium = 0
+        class_note: str | None = None
+        if row is None and suv and exact(base) is not None:
+            row = exact(base)
+            sedan_ocean = {_place_key(r.get("us_location") or ""): int(r["ocean_usd_cents"]) for r in base}
+            premium = max((int(r["ocean_usd_cents"]) - sedan_ocean[k] for r in classed
+                           if (k := _place_key(r.get("us_location") or "")) in sedan_ocean), default=0)
+            class_note = "suv_premium_estimated"
+        if row is not None:
+            return ShippingResult(usTransportCents=int(row["us_transport_usd_cents"]),
+                                  oceanCents=int(row["ocean_usd_cents"]) + max(0, premium),
+                                  recordIds=[_rid("shipping_rate", row)],
+                                  note=_join_notes(class_note, _mock_note([row])))
+        rows = classed or base
         note: str | None = None
         if row is None:
             note = "nearest_location"
@@ -548,21 +595,31 @@ class KnowledgeBase:
         # Looser tiers follow only to fill the list.
         want_model = model_id if model_id is not None else getattr(self.resolve_model_text(text), "id", None)
         want_part = part_code or (None if kind == "car" else self._part_in_text(text_norm))
-        tiers = [(want_model, want_part)]
-        if model_id is None and part_code is None:
-            tiers += [(want_model, None), (None, want_part), (None, None)]
+        # A question about customs, shipping, fees or labour is about a rule, not a model: those
+        # documents carry no model, so they are searched first and unfiltered.
+        topic = kind if kind in TOPIC_KINDS else (_topic_kind(text_norm) if kind is None else None)
+        tiers: list[tuple[str | None, int | None, str | None]] = []
+        if topic:
+            tiers.append((topic, None, None))
+        if kind not in TOPIC_KINDS:
+            tiers.append((kind, want_model, want_part))
+            if model_id is None and part_code is None:
+                tiers += [(kind, want_model, None), (kind, None, want_part), (kind, None, None)]
         wants = _query_facts(text_norm)
         hits: list[KbHit] = []
         seen: set[int] = set()
-        for tier in dict.fromkeys(tiers):
+        for n, tier in enumerate(dict.fromkeys(tiers)):
             if len(hits) >= limit:
                 break
-            found = [h for h in self.rows.search_docs(text_norm, embedding, kind, tier[0], tier[1],
+            room = limit - len(hits)
+            if topic and n == 0 and kind is None:
+                room = max(1, limit // 2)  # leave space for model-specific documents too
+            found = [h for h in self.rows.search_docs(text_norm, embedding, tier[0], tier[1], tier[2],
                                                       max(20, limit * 4)) if h.docId not in seen]
             # Years, fuel and new/used are exact facts that vectors and trigrams rank poorly:
             # inside a tier, documents that agree with them come first, then by fused score.
             found.sort(key=lambda h: (-_fact_matches(wants, h.textKa), -h.score, h.docId))
-            for h in found[:limit - len(hits)]:
+            for h in found[:room]:
                 seen.add(h.docId)
                 hits.append(h)
         if hits or kind not in (None, "part") or not text_norm:

@@ -19,14 +19,14 @@
   "currentBidUsd": 420000,
   "minIncrementUsd": 2500,
   "endsInSeconds": 150,
-  "rivalCeilingUsd": 520000,
+  "rivalCeilingUsd": 480000,
   "rivalReactionSeconds": 5,
   "finalPricesUsd": [
-   467500,
-   497500,
-   520000,
-   545000,
-   570000
+   430000,
+   460000,
+   480000,
+   502500,
+   527500
   ]
  },
  {
@@ -71,14 +71,14 @@
   "currentBidUsd": 520000,
   "minIncrementUsd": 2500,
   "endsInSeconds": 210,
-  "rivalCeilingUsd": 640000,
+  "rivalCeilingUsd": 590000,
   "rivalReactionSeconds": 4,
   "finalPricesUsd": [
-   575000,
-   612500,
-   640000,
-   670000,
-   702500
+   530000,
+   565000,
+   590000,
+   617500,
+   647500
   ]
  },
  {
@@ -123,14 +123,14 @@
   "currentBidUsd": 360000,
   "minIncrementUsd": 2500,
   "endsInSeconds": 135,
-  "rivalCeilingUsd": 440000,
+  "rivalCeilingUsd": 405000,
   "rivalReactionSeconds": 6,
   "finalPricesUsd": [
-   395000,
-   420000,
-   440000,
-   460000,
-   482500
+   362500,
+   387500,
+   405000,
+   425000,
+   445000
   ]
  },
  {
@@ -175,14 +175,14 @@
   "currentBidUsd": 400000,
   "minIncrementUsd": 2500,
   "endsInSeconds": 270,
-  "rivalCeilingUsd": 610000,
+  "rivalCeilingUsd": 565000,
   "rivalReactionSeconds": 6,
   "finalPricesUsd": [
-   547500,
-   585000,
-   610000,
-   640000,
-   670000
+   507500,
+   540000,
+   565000,
+   592500,
+   620000
   ]
  },
  {
@@ -227,14 +227,14 @@
   "currentBidUsd": 650000,
   "minIncrementUsd": 5000,
   "endsInSeconds": 300,
-  "rivalCeilingUsd": 760000,
+  "rivalCeilingUsd": 700000,
   "rivalReactionSeconds": 4,
   "finalPricesUsd": [
-   682500,
-   727500,
-   760000,
-   797500,
-   835000
+   630000,
+   670000,
+   700000,
+   735000,
+   770000
   ]
  },
  {
@@ -254,14 +254,14 @@
   "currentBidUsd": 380000,
   "minIncrementUsd": 2500,
   "endsInSeconds": 225,
-  "rivalCeilingUsd": 445000,
+  "rivalCeilingUsd": 410000,
   "rivalReactionSeconds": 5,
   "finalPricesUsd": [
-   400000,
-   425000,
-   445000,
-   465000,
-   487500
+   367500,
+   392500,
+   410000,
+   430000,
+   450000
   ]
  },
  {
