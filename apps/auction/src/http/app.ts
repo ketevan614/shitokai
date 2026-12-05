@@ -125,12 +125,14 @@ export function createApp(opts: AppOptions): express.Express {
   admin.post("/disputes/:disputeId/resolve", (req, res) => {
     res.json(service.resolveDispute(req.params.disputeId));
   });
-  admin.post("/tbc/decline-next", (req, res) => {
+  admin.post("/tbc/decline-next", async (req, res) => {
     const rail = service.cardRail;
-    if (!(rail instanceof TbcMock)) throw new AuctionError("TBC_UNAVAILABLE", "decline-next needs the mock card rail (TBC_MODE=mock)");
+    if (!rail?.declineNext) {
+      throw new AuctionError("TBC_UNAVAILABLE", "decline-next needs the TBC emulator or the mock (TBC_MODE=emulator or mock)");
+    }
     const kind = (jsonBody(req) as { kind?: unknown } | undefined)?.kind ?? "any";
     if (kind !== "hold" && kind !== "capture" && kind !== "any") throw invalid(["kind"], "kind must be hold, capture or any");
-    rail.declineNext(kind);
+    await rail.declineNext(kind);
     res.json({ ok: true, next: kind });
   });
   app.use("/api/admin", admin);

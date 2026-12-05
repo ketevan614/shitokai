@@ -1,11 +1,12 @@
 # Auction API and MCP — v1
 
 **Owner:** Akaki (`apps/auction/`). **Consumer:** Luka (`apps/agent/`).
-**Status:** REST, MCP, webhooks and the card rail (TBC mock) are live:
+**Status:** REST, MCP, webhooks and the card rail are live:
 `pnpm --filter @autobroker/auction start` (devnet) or with `AUCTION_CHAIN_MODE=mock` (section 9).
-Webhooks are sent when `AUCTION_WEBHOOK_SECRET` is set. The card rail uses the TBC **mock**
-(`TBC_MODE=mock`); TBC's real sandbox is not connected. Delivery is moved by the admin
-endpoints (section 9). Refunds and disputes are live.
+Webhooks are sent when `AUCTION_WEBHOOK_SECRET` is set. The card rail speaks TBC Checkout's API
+to a local **TBC Checkout emulator** (`TBC_MODE=emulator`, `packages/payments`). TBC publishes no
+Checkout sandbox, so the emulator stands in for it; no real cards or money. Delivery is moved by
+the admin endpoints (section 9). Refunds and disputes are live.
 Where this file and PROJECT_BRIEF §6.6 differ, this file wins. Section 0 lists the differences.
 
 ---
@@ -544,10 +545,17 @@ For TBC only. Body `{ "PaymentId": string }`. The auction ignores the rest of th
 re-fetches the status from TBC, stores every change, and is idempotent. **200**
 `{ "ok": boolean }` (`false` for a payment id it does not know).
 
-### Mock approval page (`TBC_MODE=mock`, not under `/api`, not signed)
-`hold.approvalUrl` is `{AUCTION_PUBLIC_URL}/tbc-mock/approve/{tbcPayId}`: a sandbox page with the
-amount in GEL, **Approve hold** and **Decline (simulate the bank)**. No card details are asked
-for. After it, the user lands on `/tbc/return`. With `TBC_MOCK_AUTO_APPROVE=1` every hold is
+### The payment page behind `hold.approvalUrl` (not under `/api`, not signed)
+- `TBC_MODE=emulator` (default): `hold.approvalUrl` is TBC Checkout's `approval_url`, which the
+  emulator serves at `http://127.0.0.1:4010/checkout/{tbcPayId}`. The page shows the amount in GEL,
+  is marked "LOCAL EMULATOR · NOT TBC", asks for no card details, and has two test cards: one
+  approves the hold, one is declined (`mandate.failed`, `HOLD_DECLINED`). The auction learns the
+  result from the emulator's callback. A script can `POST` the form field `action=approve` or
+  `action=decline` to the same URL.
+- `TBC_MODE=mock`: `{AUCTION_PUBLIC_URL}/tbc-mock/approve/{tbcPayId}`, the same choice on a page
+  this server serves.
+
+After either page, the user lands on `/tbc/return`. With `TBC_AUTO_APPROVE=1` every hold is
 approved at once (agent tests).
 
 ---
@@ -755,8 +763,11 @@ If a refund is rejected, or the case needs a person: `open_dispute`.
 | `INVOICE_DUE_SECONDS` | `180` | time to pay after a win (demo value) |
 | `BROKER_FEE_USD_CENTS` | `30000` | flat broker fee |
 | `AUCTION_FX_USD_GEL` | `2.70` | rate for card-rail holds and captures (integer maths on tetri) |
-| `TBC_MODE` | `mock` | card rail: `mock` (built). `sandbox` is not built; the card rail is then off (`TBC_UNAVAILABLE`) |
-| `TBC_MOCK_AUTO_APPROVE` | `0` | `1`: approve every card hold at once, without the approval page |
+| `TBC_MODE` | `emulator` | card rail: `emulator` (the TBC Checkout client against the emulator, which this process starts), `mock` (in process), or `sandbox` (the client against a TBC test host: needs the four keys below; TBC's production hosts are refused) |
+| `TBC_EMULATOR_PORT` | `4010` | where this process runs the emulator |
+| `TBC_BASE_URL` | — | emulator mode: an emulator already running elsewhere (this process then starts none). Sandbox mode: the TBC test host |
+| `TBC_API_KEY`, `TBC_CLIENT_ID`, `TBC_CLIENT_SECRET` | — | sandbox mode only. Emulator mode always uses the emulator's test credentials |
+| `TBC_AUTO_APPROVE` | `0` | `1`: approve every card hold at once, without the payment page (`TBC_MOCK_AUTO_APPROVE` is still read) |
 | `AUCTION_PUBLIC_URL` | `http://localhost:{AUCTION_PORT}` | base of `hold.approvalUrl` and the TBC callback URL |
 
 **Chain mock mode**, so Luka can work before the program is on devnet. Signature checks still
@@ -774,7 +785,7 @@ run with the real agent key. The differences:
 | POST | `/api/admin/lots/:lotId/end-in` `{seconds}` | moves a lot's end time |
 | POST | `/api/admin/orders/:orderId/advance` `{photos?}` | next delivery stage: `at_yard` → `shipped` → `in_poti` → `delivered` |
 | POST | `/api/admin/orders/:orderId/damage` `{newDamage[], photos?}` | "arrived worse than described": the order goes to `delivered` with a `conditionReport` |
-| POST | `/api/admin/tbc/decline-next` `{kind?: "hold" \| "capture" \| "any"}` | the next TBC hold approval or capture is declined (mock TBC, one shot; default `any`) |
+| POST | `/api/admin/tbc/decline-next` `{kind?: "hold" \| "capture" \| "any"}` | the next TBC hold approval or capture is declined (emulator or mock, one shot; default `any`) |
 | GET | `/api/admin/refunds` | every refund, newest first, with its order, the agent's evidence and note |
 | GET | `/api/admin/disputes` | every dispute, newest first, with its order, the agent's evidence and note |
 | POST | `/api/admin/disputes/:disputeId/resolve` | marks a dispute `resolved` |

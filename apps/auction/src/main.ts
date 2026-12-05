@@ -1,6 +1,6 @@
-// Starts the sandbox auction: REST on AUCTION_PORT (4000), MCP on AUCTION_MCP_PORT (4001), the
-// mock card rail (TBC_MODE=mock), and webhook delivery when AUCTION_WEBHOOK_SECRET is set.
-// Devnet, test tokens and the TBC mock only.
+// Starts the sandbox auction: REST on AUCTION_PORT (4000), MCP on AUCTION_MCP_PORT (4001), the card
+// rail (TBC_MODE=emulator: the TBC Checkout emulator on TBC_EMULATOR_PORT, 4010, and the HTTP client
+// against it), and webhook delivery when AUCTION_WEBHOOK_SECRET is set. Devnet and test funds only.
 //
 //   pnpm --filter @autobroker/auction start                          # devnet (needs keys/merchant-keypair.json)
 //   AUCTION_CHAIN_MODE=mock pnpm --filter @autobroker/auction start  # no devnet: fixtures/chain.json
@@ -8,7 +8,7 @@ import { existsSync } from "node:fs";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { PublicKey } from "@solana/web3.js";
 import { loadKeypair, PROGRAM_ID } from "@autobroker/program/client";
-import { createCardRail, type CardRail } from "@autobroker/payments";
+import { EMULATOR_PORT, TbcEmulator, createCardRail, emulatorUrl, tbcMode, type CardRail } from "@autobroker/payments";
 import { loadConfig, loadDotEnv, type Config } from "./config.js";
 import { DevnetChain } from "./chain/devnet.js";
 import { MockChain } from "./chain/mock.js";
@@ -53,7 +53,14 @@ if (programIdEnv && programIdEnv !== PROGRAM_ID.toBase58()) {
 }
 const chain = makeChain(config);
 let cardRail: CardRail | undefined;
+let emulator: TbcEmulator | undefined;
 try {
+  // TBC_MODE=emulator without TBC_BASE_URL: this process runs the emulator too.
+  if (tbcMode(process.env) === "emulator" && !process.env.TBC_BASE_URL) {
+    emulator = new TbcEmulator({ autoApprove: config.tbcAutoApprove });
+    const port = Number(process.env.TBC_EMULATOR_PORT || EMULATOR_PORT);
+    await emulator.listen(port).catch((e: Error) => fail(`TBC emulator cannot listen on ${port}: ${e.message}`));
+  }
   cardRail = createCardRail(process.env, {
     approvalBaseUrl: `${config.publicUrl}/tbc-mock/approve`,
     autoApprove: config.tbcAutoApprove,
@@ -87,7 +94,9 @@ const ticker = setInterval(() => {
 
 const server = createApp({ service, adminToken: config.adminToken, auth, webhooks }).listen(config.port, () => {
   console.log(`[auction] REST on http://localhost:${config.port}/api  chain=${chain.mode}  merchant=${chain.merchant}`);
-  console.log(`[auction] card rail: ${cardRail ? `${cardRail.mode}${config.tbcAutoApprove ? " (holds auto-approved)" : `, approve holds at ${config.publicUrl}/tbc-mock/approve/<payId>`}` : "off"}`);
+  const approve = config.tbcAutoApprove ? " (holds auto-approved)" : ", the user approves each hold at hold.approvalUrl";
+  const where = cardRail?.mode === "mock" ? "in process" : `TBC Checkout API at ${emulatorUrl(process.env)}${emulator ? " (emulator, not TBC)" : ""}`;
+  console.log(`[auction] card rail: ${cardRail ? `${cardRail.mode}, ${where}${approve}` : "off"}`);
   if (!config.adminToken) console.log("[auction] admin endpoints are off (set AUCTION_ADMIN_TOKEN)");
   if (!webhooks) console.log("[auction] webhooks are off (set AUCTION_WEBHOOK_SECRET); events are only logged");
 });
@@ -102,6 +111,6 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     clearInterval(ticker);
     server.close();
     mcp.close();
-    void Promise.all([service.idle(), webhooks?.idle()]).finally(() => process.exit(0));
+    void Promise.all([service.idle(), webhooks?.idle(), emulator?.close()]).finally(() => process.exit(0));
   });
 }

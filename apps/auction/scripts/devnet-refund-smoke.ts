@@ -1,10 +1,10 @@
 // Delivery and refunds end to end on devnet, against a running auction (AUCTION_CHAIN_MODE=devnet,
-// TBC_MODE=mock):
+// TBC_MODE=emulator or mock):
 //   Solana rail: win and pay; the car "arrives worse" (admin); request_refund WORSE_THAN_DESCRIBED
 //     is approved at once and the merchant's record_refund sends the test USDC back to the vault.
 //   Card rail: win and pay from the hold; a partial refund waits for the admin, then the TBC
 //     capture is refunded and record_refund lowers `spent`.
-// Devnet, test tokens and the TBC mock only. Prints Explorer links.
+// Devnet, test tokens and the TBC emulator or mock only. Prints Explorer links.
 //
 //   terminal 1: AUCTION_ADMIN_TOKEN=<any secret> pnpm --filter @autobroker/auction start
 //   terminal 2: AUCTION_ADMIN_TOKEN=<same> pnpm --filter @autobroker/auction smoke:devnet:refund
@@ -12,8 +12,8 @@ import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-tok
 import type { PublicKey } from "@solana/web3.js";
 import { explorerAddress, explorerTx, send } from "@autobroker/program/client";
 import {
-  WEBHOOK, admin, api, authorizeBid, conn, createMandate, devnetMerchant, endAndWait, expect, freshLot, mint, onChain,
-  payOrder, program, settleLot, sleep, user,
+  WEBHOOK, admin, api, approveHold, authorizeBid, conn, createMandate, devnetMerchant, endAndWait, expect, freshLot, mint,
+  onChain, payOrder, program, settleLot, sleep, user,
 } from "./smoke-lib.js";
 
 const links: [string, string][] = [];
@@ -99,8 +99,7 @@ async function main() {
   const C = card.mandate.toBase58();
   links.push(["create_mandate (card)", card.sig]);
   const reg = (await api("POST", "/api/mandates/register", { mandate: C, webhookUrl: WEBHOOK }, C)).json;
-  await fetch(reg.hold.approvalUrl, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "action=approve" });
-  expect((await api("GET", `/api/mandates/${C}`, undefined, C)).json.status === "active", "hold approved");
+  await approveHold(reg.hold.approvalUrl, C);
   const orderC = await win(card.mandate, "LOT-0006");
   const settleC = await settleLot(card.mandate, card.vault, "LOT-0006", orderC.invoice);
   links.push(["settle_lot (card)", settleC]);

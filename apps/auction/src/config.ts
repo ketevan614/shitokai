@@ -55,7 +55,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port,
     mcpPort: int("AUCTION_MCP_PORT", 4001, 1),
     publicUrl,
-    tbcAutoApprove: env.TBC_MOCK_AUTO_APPROVE === "1" || env.TBC_MOCK_AUTO_APPROVE === "true",
+    tbcAutoApprove: ["1", "true"].includes(env.TBC_AUTO_APPROVE || env.TBC_MOCK_AUTO_APPROVE || ""),
     webhookSecret: env.AUCTION_WEBHOOK_SECRET || null,
     chainMode,
     rpcUrl,

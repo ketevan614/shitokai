@@ -144,3 +144,22 @@ export async function payOrder(orderId: string, txSig: string, mandate: string) 
   }
   return res;
 }
+
+/**
+ * The user approves the card hold on its payment page (the TBC emulator's by default), pressing the
+ * test card that works. The auction hears of it by TBC's callback, so this waits for "active".
+ */
+export async function approveHold(approvalUrl: string, mandate: string): Promise<any> {
+  const res = await fetch(approvalUrl, {
+    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "action=approve",
+  });
+  expect(res.ok, `payment page ${new URL(approvalUrl).pathname}: approved with the test card`, res.status);
+  let reg: any;
+  for (let i = 0; i < 50; i++) {
+    reg = (await api("GET", `/api/mandates/${mandate}`, undefined, mandate)).json;
+    if (reg.status === "active") break;
+    await sleep(200);
+  }
+  expect(reg.status === "active", "registration active (mandate.ready)", reg);
+  return reg;
+}

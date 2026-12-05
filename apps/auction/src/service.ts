@@ -41,7 +41,7 @@ export interface ServiceOptions {
   brokerFeeUsd: number;
   invoiceDueSeconds: number;
   fxUsdGel: string;
-  /** The card rail (TbcMock). Without it, card-rail mandates get TBC_UNAVAILABLE. */
+  /** The card rail (TBC_MODE: the TBC Checkout client, or the mock). Without it, card-rail mandates get TBC_UNAVAILABLE. */
   cardRail?: CardRail;
   /** Where TBC sends the user back and posts callbacks: {publicUrl}/tbc/return, /api/tbc/callback. */
   publicUrl?: string;
@@ -972,7 +972,8 @@ export class AuctionService {
     try {
       status = await this.card().capture(payId, amountTetri);
     } catch (e) {
-      // The mock only throws here when the hold is unusable. A real client should retry network errors.
+      // The clients only throw here when the hold is unusable or TBC cannot be reached even after
+      // they looked again (TbcCheckout re-reads the payment before it gives up).
       this.log(`capture ${payId} for ${rec.order.orderId} failed: ${(e as Error).message}`);
       status = "failed";
     }

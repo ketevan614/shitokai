@@ -1,11 +1,9 @@
 // MOCK of TBC card payments. Behaves like the card rail the auction needs, including declines
-// (demo flow D: the capture is declined, the agent switches to the Solana rail). No network except
-// the callback POST. Not TBC's real API: verify every path and field at developers.tbcbank.ge
-// before writing TbcSandbox.
+// (demo flow D: the capture is declined, the agent switches to the Solana rail). In process, no
+// network except the callback POST, no TBC wire format: unit tests and TBC_MODE=mock. The TBC
+// emulator (emulator.ts) with the HTTP client (client.ts) is the one that speaks TBC's API.
 import { randomBytes } from "node:crypto";
-import { CardRailError, type CardPayment, type CardRail, type CardStatus, type Hold } from "./types.js";
-
-export type DeclineKind = "hold" | "capture" | "any";
+import { CardRailError, type CardPayment, type CardRail, type CardStatus, type DeclineKind, type Hold } from "./types.js";
 
 export interface TbcMockOptions {
   /** approvalUrl = `${approvalBaseUrl}/${payId}`. The auction serves the mock approval page. */

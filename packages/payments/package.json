@@ -3,13 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Card rail (PROJECT_BRIEF 8.2): CardRail interface and the TBC mock. Sandbox and test data only.",
+  "description": "Card rail (PROJECT_BRIEF 8.2): CardRail, the TBC Checkout client, the local TBC Checkout emulator and the in-process mock. Test funds only.",
   "exports": {
     ".": "./src/index.ts"
   },
   "scripts": {
     "test": "tsx --test test/*.test.ts",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "emulator": "tsx scripts/emulator.ts"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

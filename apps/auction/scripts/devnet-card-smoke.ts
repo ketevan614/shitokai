@@ -1,9 +1,9 @@
 // The card rail end to end on devnet, against a running auction (AUCTION_CHAIN_MODE=devnet,
-// TBC_MODE=mock). A card-rail mandate on chain, a TBC mock hold approved on the mock page, then:
+// TBC_MODE=emulator or mock). A card-rail mandate on chain, a hold approved on its payment page, then:
 //   A. a won lot is settled on chain and captured from the hold; a new hold is opened for the rest;
 //   B. the next capture is declined (admin): the auction undoes `spent` with record_refund on
 //      devnet, and the agent pays the same order from a new Solana-rail mandate (demo flow D).
-// Devnet, test tokens and the TBC mock only. Prints Explorer links.
+// Devnet, test tokens and the TBC emulator or mock only. Prints Explorer links.
 //
 //   terminal 1: AUCTION_ADMIN_TOKEN=<any secret> pnpm --filter @autobroker/auction start
 //   terminal 2: AUCTION_ADMIN_TOKEN=<same> pnpm --filter @autobroker/auction smoke:devnet:card
@@ -11,24 +11,13 @@ import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-tok
 import type { PublicKey } from "@solana/web3.js";
 import { explorerAddress, explorerTx, send } from "@autobroker/program/client";
 import {
-  WEBHOOK, admin, api, authorizeBid, conn, createMandate, devnetMerchant, endAndWait, expect, freshLot, mint, onChain,
-  payOrder, program, settleLot, sleep, user,
+  WEBHOOK, admin, api, approveHold, authorizeBid, conn, createMandate, devnetMerchant, endAndWait, expect, freshLot, mint,
+  onChain, payOrder, program, settleLot, sleep, user,
 } from "./smoke-lib.js";
 
 const LOT_A = "LOT-0011";
 const LOT_B = "LOT-0006";
 const links: [string, string][] = [];
-
-/** The user presses "Approve hold" on the mock approval page. */
-async function approveHold(approvalUrl: string, M: string) {
-  const res = await fetch(approvalUrl, {
-    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "action=approve",
-  });
-  expect(res.ok, `approval page ${new URL(approvalUrl).pathname}`, res.status);
-  const reg = (await api("GET", `/api/mandates/${M}`, undefined, M)).json;
-  expect(reg.status === "active", "registration active (mandate.ready)", reg);
-  return reg;
-}
 
 /** Authorize, bid (two increments above the minimum, so a rival's opening bid can't undercut it), win. */
 async function win(mandate: PublicKey, lotId: string, step: string) {
@@ -77,7 +66,7 @@ async function main() {
   const early = await api("POST", "/api/bids", { lotId: LOT_A, amountUsd: 500_000 }, C);
   expect(early.json.error?.code === "MANDATE_NOT_READY", "bidding waits for the approval: MANDATE_NOT_READY", early.json);
 
-  console.log("3. the user approves the hold on the mock page");
+  console.log("3. the user approves the hold on the payment page (TBC emulator)");
   await approveHold(reg.json.hold.approvalUrl, C);
 
   console.log("A. capture succeeds");

@@ -10,7 +10,7 @@ A Georgian-speaking agent that buys cars at auction for a user, inside a spendin
 |---|---|---|
 | `program/` | Solana mandate program (Anchor) | Akaki |
 | `apps/auction/` | Sandbox auction site, REST, MCP, webhooks | Akaki |
-| `packages/payments/` | TBC client + mock | Akaki |
+| `packages/payments/` | TBC Checkout client, TBC Checkout emulator, mock | Akaki |
 | `apps/scraper/` | Scrapers and knowledge-base loaders (Python) | Ketevan |
 | `packages/kb/` | Knowledge base: schema + ingest (Ketevan), search (Luka) | Ketevan, Luka |
 | `data/` | Seed CSVs (committed), raw snapshots (ignored) | Ketevan |
@@ -36,7 +36,8 @@ pnpm db:up                # Postgres 16 + pgvector on localhost:5432
 | web | 3000 |
 | auction REST + site | 4000 |
 | auction MCP | 4001 |
+| TBC Checkout emulator (started by the auction) | 4010 |
 | agent API | 4100 |
 | postgres | 5432 |
 
-Sandbox only: Solana devnet, TBC sandbox or mock. No real money, cards or production keys.
+Sandbox only: Solana devnet, the TBC Checkout emulator or mock. No real money, cards or production keys.

@@ -115,11 +115,8 @@ test("validation and unknown payments", async () => {
   assert.equal(await tbc.getStatus(hold.payId), "created"); // getPayment returns a copy
 });
 
-test("createCardRail: mock by default; sandbox is not built without keys", () => {
-  assert.equal(createCardRail({}).mode, "mock");
-  assert.equal(createCardRail({ TBC_MODE: "mock" }).mode, "mock");
-  assert.throws(() => createCardRail({ TBC_MODE: "sandbox" }), (e: unknown) => e instanceof CardRailError && e.code === "UNAVAILABLE");
-  assert.throws(() => createCardRail({ TBC_MODE: "live" }), /mock or sandbox/);
+test("createCardRail: TBC_MODE=mock gives the mock (the other modes: client.test.ts)", () => {
+  assert.ok(createCardRail({ TBC_MODE: "mock" }) instanceof TbcMock);
 });
 
 test("the default callback POSTs the payment id to callbackUrl", async () => {
