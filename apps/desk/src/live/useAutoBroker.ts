@@ -26,7 +26,7 @@ export interface Live {
   createMandate: (input: MandateInput) => Promise<boolean>;
   revokeMandate: () => Promise<void>;
   selectPersonality: (personalityId: string) => Promise<void>;
-  saveCustomPersonality: (name: string, descriptionKa: string, params: Personality["params"]) => Promise<Personality | null>;
+  saveCustomPersonality: (name: string, descriptionKa: string, params: Personality["params"], systemPrompt?: string) => Promise<Personality | null>;
   assess: (lotId: string) => Promise<void>;
   track: (lotId: string) => Promise<void>;
   stop: (lotId: string) => Promise<void>;
@@ -140,9 +140,9 @@ export function useAutoBroker(): Live {
     createMandate: async (input) => (await run("mandate", (id) => api.createMandate(id, input))) !== null,
     revokeMandate: async () => { await run("mandate", (id) => api.revokeMandate(id)); },
     selectPersonality: async (pid) => { await run("personality", (id) => api.selectPersonality(id, pid)); },
-    saveCustomPersonality: async (name, descriptionKa, params) => {
+    saveCustomPersonality: async (name, descriptionKa, params, systemPrompt) => {
       setBusy("personality");
-      try { return await api.savePersonality(await api.draftPersonality({ form: { name, descriptionKa, params } })); }
+      try { return await api.savePersonality(await api.draftPersonality({ form: { name, descriptionKa, systemPrompt, params } })); }
       catch (e) { fail(e); return null; } finally { setBusy(null); }
     },
     assess: async (lotId) => { await run("lot:" + lotId, (id) => api.assessLot(id, lotId)); },

@@ -11,10 +11,10 @@ import pytest
 from autobroker import cost as cost_mod
 from autobroker.cost import CostModel
 from autobroker.kb.base import CustomsResult, FeeResult, ModelRef, PriceStat, ShippingResult
-from autobroker.models import (DamageAssessment, DamagePart, FirewallReport, Lot, MandateView, Opportunity,
-                               UserIntent)
+from autobroker.models import (DamageAssessment, DamagePart, FirewallReport, Lot, LotAssessment, MandateView,
+                               Opportunity, SoftPrefs, UserIntent)
 from autobroker.personalities import BUILTIN, PersonalityStore
-from autobroker.strategy import LotState, RivalModel, allocate, plan_bid, win_stats
+from autobroker.strategy import LotState, RivalModel, allocate, plan_bid, score_lot, win_stats
 
 FX = Decimal("2.5")
 
@@ -111,8 +111,8 @@ def test_uncertainty_costs_money(monkeypatch):
     assert flood.repair_used > high.repair_used and flood.resale_used < high.resale_used
 
 
-def _opp(lot_id, score, capital):
-    return Opportunity(lotId=lot_id, title=lot_id, score=score, winProbability=0.5, expectedPriceUsd=capital,
+def _opp(lot_id, score, capital, p_win=0.5):
+    return Opportunity(lotId=lot_id, title=lot_id, score=score, winProbability=p_win, expectedPriceUsd=capital,
                        expectedMarginGel=100_000, expectedProfitGel=50_000, capitalUsd=capital, roi=0.1,
                        maxBidUsd=capital, confidence="high", riskFlags=[], reasons=[])
 
@@ -153,3 +153,38 @@ def test_bidding_strategy(tmp_path):
     assert allocate(opps, mandate=_mandate(7_000), personality=proxy, intent=want2) == ["B"]
     assert allocate(opps, mandate=_mandate(20_000), personality=proxy, intent=want2) == ["B", "A"]
     assert allocate(opps, mandate=_mandate(20_000), personality=proxy, intent=UserIntent(quantity=1)) == ["B"]
+
+
+def test_allocation_takes_the_best_set_and_a_preference_never_creates_a_candidate_or_moves_a_cap(tmp_path):
+    proxy = PersonalityStore(tmp_path / "p.json").get("proxy")
+    # Two cars wanted, $7000 free: the top lot ($6000) would leave no room; the two $3500 lots are worth more.
+    opps = [_opp("A", 9.0, 600_000), _opp("B", 5.0, 350_000), _opp("C", 5.0, 350_000)]
+    assert sorted(allocate(opps, mandate=_mandate(7_000), personality=proxy, intent=UserIntent(quantity=2))) == ["B", "C"]
+    # One car wanted: X is a long shot that closes last (20% x 1000), Y a near-sure, slightly smaller win that
+    # closes first (90% x 210). Chasing X alone lets Y close; Y first, X if Y is lost, is worth more.
+    one = [_opp("X", 200.0, 500_000, p_win=0.2), _opp("Y", 189.0, 500_000, p_win=0.9)]
+    args = dict(mandate=_mandate(20_000), personality=proxy, intent=UserIntent())
+    assert allocate(one, **args, ends_in={"X": 300, "Y": 120}) == ["Y"]
+    assert allocate(one, **args, ends_in={"X": 120, "Y": 300}) == ["X"]  # X closes first: take the shot, Y waits
+    assert allocate(one, **args, ends_in={"X": 300, "Y": 120}, skip={"Y"}) == ["X"]
+
+    def scored(model, ceiling, prefs):
+        l = model.lot
+        a = LotAssessment(lot=l, firewall=FirewallReport(), damage=DamageAssessment(parts=[], overallConfidence="high"),
+                          cost=model.at(l.currentBidUsd + l.minIncrementUsd), valueCeilingUsd=ceiling,
+                          landedCeilingUsd=ceiling, safeCeilingUsd=ceiling)
+        return score_lot(a, model, proxy, UserIntent(prefs=prefs), None, [])
+
+    keen = SoftPrefs(lowMileage=1, newer=1, cleanTitle=1, lightDamage=1, cheapRepair=1, makes=["toyota"],
+                     models=["Prius"], fuels=["hybrid"], bodyTypes=["hatchback"])
+    good = car("high")
+    plain, liked = (scored(good, good.value_ceiling(500_000), p) for p in (SoftPrefs(), keen))
+    assert liked.score > plain.score > 0 and liked.maxBidUsd == plain.maxBidUsd
+    assert liked.expectedMarginGel == plain.expectedMarginGel and "PREFERRED:fuel" in liked.reasons
+    # A flooded car already bid up to its break-even: the risk outweighs the thin margin. No preference rescues it.
+    flood = car("high", damage="flood")
+    edge = flood.value_ceiling(0)
+    flood.lot = flood.lot.model_copy(update={"currentBidUsd": edge - 7_500})
+    plain, liked = (scored(flood, edge, p) for p in (SoftPrefs(), keen))
+    assert plain.score <= 0 and liked.score == plain.score and liked.maxBidUsd == plain.maxBidUsd
+    assert allocate([liked], mandate=_mandate(50_000), personality=proxy, intent=UserIntent()) == []

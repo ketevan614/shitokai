@@ -4,10 +4,13 @@ Three pieces:
 1. A rival model: the highest price the other bidders will pay is treated as log-normal,
    fitted to past hammer prices when the auction exposes them, else a prior tied to the car's
    own value. From it: P(win) for a given maximum bid and the price we expect to pay.
-2. Scoring: expected profit = P(win) x margin at the expected price, minus risk penalties that
-   depend on why the user is buying (to drive it or to resell it), plus soft preferences.
+2. Scoring: expected value = P(win) x (margin at the expected price - risk penalties that
+   depend on why the user is buying). Soft preferences add a bounded bonus, but only to a lot
+   that is already worth buying without it: they reorder candidates, they never create one.
 3. Allocation and timing: which lots get the mandate's capital (every authorization reserves
-   it on-chain), and when and how much to bid under a personality.
+   it on-chain), and when and how much to bid under a personality. The set of lots is chosen
+   as a whole (best total expected value inside the free capital and the number of cars
+   wanted), and with one car left to buy the order in which lots close is taken into account.
 
 One objective, many scopes: "find me a Prius" and "maximize profit" run the same code; the
 user's request only narrows the lots and picks the risk weights.
@@ -20,6 +23,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from .cost import CostModel
+from .intent import key
 from .models import LotAssessment, MandateView, Opportunity, Personality, UserIntent
 from .money import round_down_to, usdc_units_to_cents
 from .vocab import CONFIDENCE_ORDER
@@ -36,7 +40,13 @@ GRID = 48  # integration points
 RISK_SHARE = {"flood": 0.15, "fire": 0.15, "airbags": 0.05, "salvage": 0.03, "rollover": 0.08,
               "confidence_low": 0.08, "confidence_medium": 0.03}
 RESELL_RISK_FACTOR = 0.5
+# The cost engine already prices weak data into the margin (pessimistic repair and resale plus a
+# contingency). For a reseller the margin is the whole outcome, so charging confidence again
+# would count the same doubt twice; someone who keeps the car lives with what was not seen.
+CONFIDENCE_FLAGS = ("confidence_low", "confidence_medium")
 PREF_SHARE = 0.04  # a fully weighted soft preference is worth this share of resale value
+PREF_SHARE_CAP = 0.10  # all preferences together: they order candidates, they do not outvote the money
+MIN_SECONDS_TO_ACT = 10.0  # a lot closing sooner cannot be authorized and bid on in time
 
 
 @dataclass(frozen=True)
@@ -110,13 +120,29 @@ def risk_flags(a: LotAssessment) -> list[str]:
     return flags
 
 
-def _pref_bonus_share(a: LotAssessment, intent: UserIntent) -> float:
+def pref_matches(a: LotAssessment, intent: UserIntent, body_type: str = "") -> dict[str, float]:
+    """Each soft preference the user set -> how well this lot meets it, weight x fit, 0..1.
+    Every input is a fixed field of the lot or of its assessment; nothing here reads text."""
     p, lot = intent.prefs, a.lot
-    km = max(0.0, 1 - lot.odometerKm / 250_000)
-    age = max(0.0, 1 - (date.today().year - lot.year) / 15)
-    light = 1.0 if lot.damagePrimary in ("minor_dents", "hail", "vandalism") else 0.4 if lot.damageSecondary is None else 0.0
-    clean = 1.0 if lot.titleType == "clean" else 0.0
-    return PREF_SHARE * (p.lowMileage * km + p.newer * age + p.lightDamage * light + p.cleanTitle * clean)
+    resale = a.cost.resaleEstimateGel.mid
+    fit = {
+        "lowMileage": p.lowMileage * max(0.0, 1 - lot.odometerKm / 250_000),
+        "newer": p.newer * max(0.0, 1 - (date.today().year - lot.year) / 15),
+        "lightDamage": p.lightDamage * (1.0 if lot.damagePrimary in ("minor_dents", "hail", "vandalism")
+                                        else 0.4 if lot.damageSecondary is None else 0.0),
+        "cleanTitle": p.cleanTitle * (lot.titleType == "clean"),
+        "cheapRepair": p.cheapRepair * (max(0.0, 1 - a.cost.repairGel / (0.3 * resale)) if resale else 0.0),
+        "runsAndDrives": p.runsAndDrives * (a.firewall.runsAndDrives is True),
+        "make": 1.0 * (key(lot.make) in {key(x) for x in p.makes}),
+        "model": 1.0 * (key(lot.model) in {key(x) for x in p.models}),
+        "fuel": 1.0 * (lot.fuel in p.fuels),
+        "bodyType": 1.0 * (bool(body_type) and body_type.lower() in p.bodyTypes),
+    }
+    return {k: round(v, 3) for k, v in fit.items() if v > 0}
+
+
+def _pref_bonus_share(a: LotAssessment, intent: UserIntent, body_type: str = "") -> float:
+    return min(PREF_SHARE * sum(pref_matches(a, intent, body_type).values()), PREF_SHARE_CAP)
 
 
 def personality_cap(a: LotAssessment, model: CostModel, personality: Personality,
@@ -136,6 +162,8 @@ def personality_cap(a: LotAssessment, model: CostModel, personality: Personality
 
 def score_lot(a: LotAssessment, model: CostModel, personality: Personality, intent: UserIntent,
               mandate: MandateView | None, history_cents: list[int]) -> Opportunity:
+    """`intent` reaches exactly two things here: the risk weights (purpose) and the preference
+    bonus. The bid cap is computed before either and from neither."""
     lot = a.lot
     title = f"{lot.year} {lot.make} {lot.model}"
     flags = risk_flags(a)
@@ -144,7 +172,11 @@ def score_lot(a: LotAssessment, model: CostModel, personality: Personality, inte
 
     if a.blocked or max_bid < lot.currentBidUsd + lot.minIncrementUsd:
         if not a.blocked:
-            reasons.append("PRICE_ABOVE_CAP" if a.safeCeilingUsd > 0 else "NO_MARGIN")
+            first = lot.currentBidUsd + lot.minIncrementUsd
+            reasons.append("NO_MARGIN" if a.valueCeilingUsd <= 0
+                           # the next bid would already put the landed cost over the user's limit
+                           else "OVER_BUDGET" if a.landedCeilingUsd < min(first, a.valueCeilingUsd)
+                           else "PRICE_ABOVE_CAP")
         return Opportunity(lotId=lot.lotId, title=title, score=-1.0, winProbability=0.0, expectedPriceUsd=0,
                            expectedMarginGel=0, expectedProfitGel=0, capitalUsd=0, roi=0.0, maxBidUsd=max_bid,
                            confidence=a.cost.confidence, riskFlags=flags, reasons=reasons, blocked=a.blocked)
@@ -155,9 +187,16 @@ def score_lot(a: LotAssessment, model: CostModel, personality: Personality, inte
     margin = model.margin_tetri(price) if price else 0
 
     factor = RESELL_RISK_FACTOR if intent.purpose == "resell" else 1.0
-    penalty = int(sum(RISK_SHARE.get(f, 0.0) for f in flags) * factor * a.cost.resaleEstimateGel.mid)
-    bonus = int(_pref_bonus_share(a, intent) * a.cost.resaleEstimateGel.mid)
-    utility = p_win * (margin - penalty + bonus)
+    counted = [f for f in flags if not (intent.purpose == "resell" and f in CONFIDENCE_FLAGS)]
+    penalty = int(sum(RISK_SHARE.get(f, 0.0) for f in counted) * factor * a.cost.resaleEstimateGel.mid)
+    body_type = getattr(model, "body_type", "") or ""
+    matches = pref_matches(a, intent, body_type)
+    bonus = int(_pref_bonus_share(a, intent, body_type) * a.cost.resaleEstimateGel.mid)
+    worth = margin - penalty  # what the lot is worth to this user if won, before any preference
+    # A preference may lift a lot that is worth buying above another such lot. It may not turn a
+    # lot that is not worth buying into a candidate: at or below zero the bonus is not applied.
+    utility = p_win * (worth + bonus if worth > 0 else worth)
+    reasons += [f"PREFERRED:{k}" for k, v in matches.items() if v >= 0.5]
     capital_tetri = model.total_tetri(max_bid)
     roi = (margin / capital_tetri) if capital_tetri else 0.0
 
@@ -179,38 +218,70 @@ def rank(opps: list[Opportunity]) -> list[Opportunity]:
 
 
 def allocate(opps: list[Opportunity], *, mandate: MandateView, personality: Personality,
-             intent: UserIntent, active_lot_ids: set[str] = frozenset()) -> list[str]:
-    """Which lots to pursue now.
+             intent: UserIntent, active_lot_ids: set[str] = frozenset(),
+             ends_in: dict[str, float] | None = None, skip: set[str] = frozenset()) -> list[str]:
+    """Which lots to pursue now, best first.
 
-    Every authorization reserves capital on-chain, so this is a knapsack over the mandate's
-    free capital. It is filled greedily: by score for a buyer who wants one good car, by
-    expected profit per reserved dollar for a reseller. The number of lots chased at once
-    never exceeds how many cars the user still wants, so we cannot win two when one was asked.
-    """
+    `score` is the expected value of chasing a lot (P(win) x what it is worth to this user),
+    the same measure for a car to drive and a car to resell. Every authorization reserves
+    capital on-chain until the lot closes, and the number of lots chased at once never exceeds
+    how many cars the user still wants (we cannot win two when one was asked). So:
+
+    - several cars wanted: the set with the highest total score that fits the free capital and
+      the free slots (exact knapsack, not one top score at a time: two mid-priced lots can be
+      worth more than the single best one that eats the whole mandate).
+    - one car left to buy: lots close one after another, and losing one frees the slot for the
+      next. Chasing the lot with the top score can mean sitting on a long shot while a surer,
+      nearly as good lot closes. The lot to chase now is the earliest-closing one that is worth
+      more if won than what waiting for the later lots is expected to bring. `ends_in` gives the
+      seconds each lot has left; without it this falls back to the top score.
+
+    `skip` holds lots given up on in this listing (walked away, declined by the user)."""
     wanted = min(intent.quantity, mandate.maxLots) - mandate.lotsWon
     slots = min(personality.params.maxConcurrentLots, wanted) - len(active_lot_ids)
     free = usdc_units_to_cents(mandate.totalCap - mandate.spent - mandate.reserved)
     if slots <= 0 or free <= 0:
         return []
+    ok = [o for o in opps
+          if not o.blocked and o.score > 0 and o.winProbability > 0 and o.lotId not in active_lot_ids
+          and o.lotId not in skip and 0 < o.capitalUsd <= free
+          # low confidence goes to the user as a question, not into the automatic set
+          and "NEEDS_APPROVAL_LOW_CONFIDENCE" not in o.reasons]
+    if not ok:
+        return []
+    if slots == 1:
+        return [_next_in_time(ok, ends_in or {}).lotId]
+    return [o.lotId for o in sorted(_best_set(ok, slots, free), key=lambda o: -o.score)]
 
-    def key(o: Opportunity) -> float:
-        if intent.purpose == "resell" and o.capitalUsd:
-            return o.expectedProfitGel / o.capitalUsd
-        return o.score
 
-    chosen: list[str] = []
-    for o in sorted(opps, key=key, reverse=True):
-        if len(chosen) >= slots:
-            break
-        if o.blocked or o.score <= 0 or o.lotId in active_lot_ids:
-            continue
-        if "NEEDS_APPROVAL_LOW_CONFIDENCE" in o.reasons:
-            continue  # goes to the user as a question, not into the automatic set
-        if o.capitalUsd > free:
-            continue
-        chosen.append(o.lotId)
-        free -= o.capitalUsd
-    return chosen
+def _next_in_time(ok: list[Opportunity], ends_in: dict[str, float]) -> Opportunity:
+    """One slot: walk the lots from the last to close to the first, carrying the expected value
+    of everything that closes later. A lot is worth chasing when winning it beats that."""
+    if any(o.lotId not in ends_in for o in ok):
+        return max(ok, key=lambda o: o.score)
+    later = 0.0  # expected value of the lots that close after this one
+    pick = ok[0]
+    for o in sorted(ok, key=lambda o: -ends_in[o.lotId]):
+        if_won = o.score / o.winProbability
+        if if_won >= later:
+            later = o.winProbability * if_won + (1 - o.winProbability) * later
+            pick = o
+    return pick
+
+
+def _best_set(ok: list[Opportunity], slots: int, free: int) -> list[Opportunity]:
+    """0/1 knapsack with two limits (capital, number of lots). Capital is counted in coarse
+    units rounded up, so a chosen set always fits the real free capital."""
+    unit = max(5_000, -(-free // 2_000))  # $50, coarser for a very large mandate
+    room = free // unit
+    best: dict[tuple[int, int], tuple[float, tuple[int, ...]]] = {(0, 0): (0.0, ())}  # (lots, units) -> (score, picks)
+    for i, o in enumerate(ok):
+        need = -(-o.capitalUsd // unit)
+        for (n, used), (total, picks) in list(best.items()):
+            state = (n + 1, used + need)
+            if n < slots and state[1] <= room and total + o.score > best.get(state, (0.0, ()))[0]:
+                best[state] = (total + o.score, (*picks, i))
+    return [ok[i] for i in max(best.values(), key=lambda t: t[0])[1]]
 
 
 @dataclass(frozen=True)

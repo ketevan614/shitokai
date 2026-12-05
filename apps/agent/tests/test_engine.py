@@ -2,6 +2,7 @@
 import asyncio
 import time
 
+from autobroker.agent import Agent
 from autobroker.auction.mock import MockAuction
 from autobroker.audit import AuditLog
 from autobroker.chain import MockChain
@@ -101,4 +102,50 @@ def test_declined_card_is_paid_with_a_new_solana_mandate_and_a_repair_plan_follo
 
         plan = engine.repair_plan("LOT-0001")
         assert [s["stage"] for s in plan["steps"]][-1] == "paint" and plan["totalRangeGel"]["mid"] > 0
+    asyncio.run(run())
+
+
+def test_exclusions_survive_a_follow_up_and_block_the_bid_while_preferences_leave_caps_alone(tmp_path):
+    async def run():
+        engine, _ = make_engine(tmp_path)
+        await mandate(engine)
+        agent = Agent(engine)
+        caps = {o.lotId: o.maxBidUsd for o in await engine.find_opportunities()}
+
+        await agent.run_tool("set_intent", {"purpose": "resell", "excludeMakes": ["ford"], "excludeDamage": ["flood"],
+                                            "budgetGel": 90_000})
+        # The follow-up names one new refusal; the model also sends the defaults it likes to fill in.
+        r = await agent.run_tool("set_intent", {
+            "excludeDamage": ["hail"], "excludeMakes": [], "excludeSalvage": False, "budgetGel": None, "makes": [],
+            "preferFuels": ["hybrid", "steam"], "preferLowMileage": 1, "unsupported": ["red colour"]})
+        i = engine.intent
+        assert (i.excludeMakes, i.excludeDamage, i.budgetGelTetri, i.purpose) == (["ford"], ["flood", "hail"], 9_000_000, "resell")
+        assert r["notApplied"] == ["red colour"] and r["ignoredValues"] == ["preferFuels:steam"]
+
+        opps = await engine.find_opportunities()
+        shown = {o.lotId for o in opps}
+        assert shown and not shown & {"LOT-0008", "LOT-0010", "LOT-0011"}  # the two Fords and the hail car
+        both = [o for o in opps if o.lotId in caps]  # each list is the top of a growing catalogue
+        assert both and all(o.maxBidUsd == caps[o.lotId] for o in both)  # preferences reorder; no cap moved
+
+        denied = await engine.propose_bid("LOT-0008", 270_000)  # naming the lot directly does not get around it
+        assert denied["verdict"] == "deny" and "USER_EXCLUDED" in denied["reasons"] and engine.mandate().reserved == 0
+
+        await agent.run_tool("set_intent", {"clear": ["excludeMakes"]})  # only an explicit clear lifts a refusal
+        assert engine.intent.excludeMakes == [] and engine.intent.excludeDamage == ["flood", "hail"]
+    asyncio.run(run())
+
+
+def test_a_relisted_lot_is_assessed_and_tracked_afresh(tmp_path):
+    async def run():
+        engine, clock = make_engine(tmp_path)
+        engine.auction.relist = True
+        await mandate(engine)
+        old = (await engine.assess("LOT-0001")).lot.endsAt
+        clock.t += 100_000  # every listing closes unsold and comes up again
+        result = (await engine.start_bidding(["LOT-0001"]))[0]
+        now = await engine.auction.get_lot("LOT-0001")
+        assert now.status == "open" and now.endsAt != old
+        assert result["verdict"] == "allow", result
+        assert engine.assessments["LOT-0001"].lot.endsAt == now.endsAt == engine.tracked["LOT-0001"].endsAt
     asyncio.run(run())

@@ -115,7 +115,7 @@ export default function App() {
     setHidden((h) => (h.includes(id) ? h : [...h, id]));
   }
   async function saveCustom(a: Agent) {
-    const saved = await live.saveCustomPersonality(a.name, a.tagline, paramsFromStats(a.stats));
+    const saved = await live.saveCustomPersonality(a.name, a.tagline, paramsFromStats(a.stats), a.prompt ?? "");
     if (!saved) return;
     const next = [...customs, { ...a, personalityId: saved.id }];
     setCustoms(next); saveCustomAgents(next); setPicker("closed");
@@ -126,7 +126,7 @@ export default function App() {
 
   return (
     <div className="app">
-      <Rail page={page} setPage={setPage} sessionId={live.sessionId} />
+      <Rail page={page} setPage={setPage} />
       <main className="main">
         {live.offline && <div className="live-banner">აგენტის სერვისი არ პასუხობს (პორტი 4100). ვცდილობ თავიდან დაკავშირებას…</div>}
         {page === "chat" && (
@@ -170,22 +170,13 @@ interface MandateProps { live: Live; fx: number }
 
 /* ================================ rail ================================ */
 
-function Rail({ page, setPage, sessionId }: { page: Page; setPage: (p: Page) => void; sessionId: string | null }) {
-  // The operator console (apps/web, port 3000) shows the same session: audit journal and demo controls.
-  const consoleUrl = sessionId ? `http://${window.location.hostname}:3000/?session=${sessionId}` : undefined;
+function Rail({ page, setPage }: { page: Page; setPage: (p: Page) => void }) {
   return (
     <aside className="rail" aria-label="Primary">
       <div className="brand" title="AutoBroker">a</div>
       <button className="rail-btn" aria-current={page === "chat"} onClick={() => setPage("chat")} title={T.chat}><IconChat /></button>
       <button className="rail-btn" aria-current={page === "lots"} onClick={() => setPage("lots")} title={T.lots}><IconCatalogue /></button>
       <div className="rail-spacer" />
-      {consoleUrl && (
-        <a className="rail-btn" href={consoleUrl} target="_blank" rel="noreferrer" title="ჟურნალი და დემო მართვა">
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M5 3h10a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM7.500 7h5M7.500 10h5M7.500 13h3"/>
-          </svg>
-        </a>
-      )}
       <div className="avatar-me" title="ქეთი">კ</div>
     </aside>
   );
@@ -240,7 +231,7 @@ function MandateChip({ mandate }: { mandate: MandateProps }) {
           <span className="k">{T.mandate}</span>
           {active
             ? <span className="v">{fmtGEL(usedGel)}<small>/ {fmtGEL(totalGel)}</small></span>
-            : <span className="v">{m?.revoked ? "გაუქმებულია" : "არ არის"}<small>შექმენი</small></span>}
+            : <span className="v none">{m?.revoked ? "გაუქმებულია" : "შექმენი"}</span>}
         </div>
       </button>
       {open && (
@@ -531,9 +522,11 @@ function AgentPickerBody({
               <Bidder id={a.bidder} size={96} />
             </div>
             <div className="char-head">
-              <div className="char-name" data-tip={a.tagline} tabIndex={0}>{a.name}</div>
+              <div className="char-name">{a.name}</div>
               <div className="char-role">{a.role}</div>
             </div>
+            <p className="char-desc">{a.tagline}</p>
+            {a.styleKa && <p className="char-style">{a.styleKa}</p>}
             <StatsRow stats={a.stats} />
           </button>
         ))}
@@ -577,6 +570,7 @@ function CreateAgentBody({ onSave, onCancel }: { onSave: (a: Agent) => void; onC
   const [name, setName] = useState("");
   const [bidder, setBidder] = useState<BidderGraphic>("custom");
   const [stats, setStats] = useState<AgentStats>({ aggression: 3, patience: 3, risk: 3 });
+  const [prompt, setPrompt] = useState("");
 
   const graphics: BidderGraphic[] = ["custom", "sniper", "aggressive", "conservative", "proxy", "strategist"];
   const canSave = name.trim().length > 0;
@@ -620,9 +614,20 @@ function CreateAgentBody({ onSave, onCancel }: { onSave: (a: Agent) => void; onC
           <StatSlider label={T.statAggr} value={stats.aggression} onChange={(v) => setStats((s) => ({ ...s, aggression: v }))} />
           <StatSlider label={T.statPatience} value={stats.patience} onChange={(v) => setStats((s) => ({ ...s, patience: v }))} />
           <StatSlider label={T.statRisk} value={stats.risk} onChange={(v) => setStats((s) => ({ ...s, risk: v }))} />
+          <div className="form-row top">
+            <label>ქცევა</label>
+            <textarea
+              className="text-input"
+              placeholder="აღწერე, როგორ უნდა იმოქმედოს და ისაუბროს აგენტმა. მაგ. ფსონს ბოლო წუთებში ვდებ და ადრე არავის ვაჩვენებ."
+              value={prompt}
+              maxLength={800}
+              onChange={(e) => setPrompt(e.target.value)}
+            />
+          </div>
+          <p className="form-hint">არასავალდებულოა. ეს მხოლოდ სტილია: ლიმიტებს და დამტკიცებებს ვერ ცვლის.</p>
           <div className="form-actions">
             <button className="btn-ghost" onClick={onCancel}>{T.cancel}</button>
-            <button className="btn-primary" disabled={!canSave} onClick={() => onSave(newCustomAgent(name.trim(), bidder, stats))}>{T.save}</button>
+            <button className="btn-primary" disabled={!canSave} onClick={() => onSave(newCustomAgent(name.trim(), bidder, stats, prompt))}>{T.save}</button>
           </div>
         </div>
       </div>

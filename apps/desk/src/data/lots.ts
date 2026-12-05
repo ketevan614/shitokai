@@ -5,6 +5,7 @@
 // make+model (real Wikimedia URLs), otherwise fall back to the SVG CarArt silhouette.
 
 import seedRaw from "../../../auction/src/seed-lots.json";
+import { EXTRA_SELLER_DESCRIPTIONS } from "./extraLots";
 
 export interface Lot {
   id: string;
@@ -62,6 +63,20 @@ const TRANSLATIONS: Array<[RegExp, string]> = [
   [/left taillight broken/gi,                                 "მარცხენა უკანა ფარი გატეხილია"],
   [/Right doors damaged/gi,                                   "მარჯვენა კარები დაზიანებული"],
   [/Minor damage/gi,                                          "მცირე დაზიანება"],
+  [/Front bumper and hood damaged/gi,                         "წინა ბამპერი და კაპოტი დაზიანებული"],
+  [/Rear bumper and trunk lid damaged/gi,                     "უკანა ბამპერი და საბარგული დაზიანებული"],
+  [/Dents on right rear door and fender/gi,                   "მარჯვენა უკანა კარზე და ფრთაზე ჩაღუნვები"],
+  [/Dents on right front door and fender/gi,                  "მარჯვენა წინა კარზე და ფრთაზე ჩაღუნვები"],
+  [/Right front door and fender damaged/gi,                   "მარჯვენა წინა კარი და ფრთა დაზიანებული"],
+  [/Left doors damaged/gi,                                    "მარცხენა კარები დაზიანებული"],
+  [/Water line above the seats/gi,                            "წყლის ნაკვალევი სავარძლებზე მაღლა"],
+  [/Flood vehicle/gi,                                         "დატბორილი ავტომობილი"],
+  [/Transmission failure reported/gi,                         "გადაცემათა კოლოფის გაუმართაობა"],
+  [/Hybrid battery fault/gi,                                  "ჰიბრიდული ბატარეის გაუმართაობა"],
+  [/Engine bay fire damage/gi,                                "ძრავის განყოფილება ხანძრის გამო დაზიანებულია"],
+  [/Wiring burned/gi,                                         "გაყვანილობა დამწვარია"],
+  [/Body scratched and mirrors broken/gi,                     "ძარა დაკაწრულია და სარკეები გატეხილია"],
+  [/Windows smashed/gi,                                       "მინები დამტვრეულია"],
   [/Keys present/gi,                                          "გასაღები არის"],
   [/\bStarts\b(?!\s*up)/gi,                                   "ირთვება"],
 ];
@@ -93,6 +108,10 @@ export const DAMAGE_MAP: Record<string, { key: Lot["damage"]; ka: string }> = {
   rollover:     { key: "rollover",   ka: "გადაბრუნებული" },
   hail:         { key: "hail",       ka: "სეტყვა" },
   mechanical:   { key: "mechanical", ka: "მექანიკური" },
+  // Extra mock-auction damage kinds reuse the closest existing silhouette key.
+  flood:        { key: "mechanical", ka: "დატბორვა" },
+  fire:         { key: "mechanical", ka: "ხანძარი" },
+  vandalism:    { key: "minor",      ka: "ვანდალიზმი" },
 };
 
 // Guess body type from model name — the seed does not carry one.
@@ -150,6 +169,15 @@ function adapt(s: Seed): Lot {
     photo,
     titleType: s.titleType === "clean" ? "clean" : "salvage",
   };
+}
+
+/** Georgian seller text for a lot id: the seed's cleaned copy, else the extra lots' copy
+ *  (same TRANSLATIONS table and injection stripping), else "". */
+export function sellerDescriptionFor(lotId: string): string {
+  const known = LOTS.find((x) => x.id === lotId);
+  if (known) return known.sellerDescription;
+  const en = EXTRA_SELLER_DESCRIPTIONS[lotId];
+  return en ? translateDescription(en) : "";
 }
 
 export const LOTS: Lot[] = (seedRaw as Seed[]).map(adapt);

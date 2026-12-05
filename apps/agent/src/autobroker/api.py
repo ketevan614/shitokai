@@ -45,6 +45,8 @@ class Runtime:
     def __init__(self) -> None:
         self.kb, self.chain, self.llm = get_kb(), get_chain(), get_llm()
         self.auction = get_auction(self.chain)
+        if hasattr(self.auction, "relist"):
+            self.auction.relist = True  # mock auction: keep the catalogue full during a long demo
         if getattr(self.kb.rows, "backend", "mock") != "mock":
             from .auction import mock as mock_auction
             mock_auction.FEE_SCHEDULE = lambda bid_cents: self.kb.auction_fee(bid_cents).feeCents
@@ -193,6 +195,7 @@ class PersonalityIn(BaseModel):
 class DraftIn(BaseModel):
     textKa: str | None = None
     form: dict[str, Any] | None = None
+    systemPrompt: str | None = None  # optional style prompt, untrusted; cleaned and capped by the store
 
 
 class SaveIn(BaseModel):
@@ -313,9 +316,11 @@ async def draft_personality(body: DraftIn):
     if body.form:
         p = rt.store.draft_from_form(name=str(body.form.get("name", "")),
                                      description_ka=str(body.form.get("descriptionKa", "")),
-                                     raw_params=dict(body.form.get("params") or {}), user_id=USER_ID)
+                                     raw_params=dict(body.form.get("params") or {}), user_id=USER_ID,
+                                     system_prompt=str(body.systemPrompt or body.form.get("systemPrompt") or ""))
     elif body.textKa and body.textKa.strip():
-        p = await asyncio.to_thread(rt.store.draft_from_text, body.textKa.strip()[:1000], USER_ID, rt.llm)
+        p = await asyncio.to_thread(rt.store.draft_from_text, body.textKa.strip()[:1000], USER_ID, rt.llm,
+                                    str(body.systemPrompt or ""))
     else:
         raise ApiError("EMPTY_DRAFT", "აღწერეთ სტილი ან შეავსეთ ფორმა")
     return p.model_dump()

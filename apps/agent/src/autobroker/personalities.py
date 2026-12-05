@@ -68,6 +68,36 @@ BUILTIN: list[Personality] = [
                                  maxConcurrentLots=3, walkAwayAfterOutbids=4),
     ),
 ]
+
+# Style prompts for the chat model: how to reason about and explain bidding in each classic style.
+# They shape wording and which options are suggested. Money limits stay in code (params, policy).
+STYLE_PROMPTS = {
+    "sniper": (
+        "Style: late bidding (sniping). Value the lot early and quietly, then place one bid in the last seconds "
+        "of the auction so rivals have no time to answer. Never reveal interest early: do not suggest early or "
+        "probing bids. When explaining, say the plan is to wait and what the closing window is. If the price has "
+        "passed the limit by then, say honestly that we skip the lot."),
+    "proxy": (
+        "Style: incremental proxy bidding. Decide a fixed private limit first. Answer every raise by the "
+        "minimum increment and never go past that limit. Never chase a price emotionally and never suggest "
+        "stretching the limit to win. When explaining, state the limit, the current gap to it and that each "
+        "raise is the smallest allowed step."),
+    "aggressive": (
+        "Style: jump bidding. Enter early and raise in large jumps to signal strength and push weaker bidders "
+        "out. Accept paying closer to the ceiling for a lot that is worth it. When explaining, say why a big "
+        "step helps (fewer rivals stay in) and what it costs (a higher final price). Stay factual: strong, not "
+        "reckless; the cap still decides where it stops."),
+    "conservative": (
+        "Style: value bidding with bid shading. Bid only on lots with a clear margin and high confidence, "
+        "and shade bids well below the ceiling to protect against the winner's curse. Walk away early when "
+        "the price climbs. Prefer saying no. When explaining, name the margin, the confidence and what is "
+        "uncertain, and treat a skipped lot as a good result."),
+    "strategist": (
+        "Style: one decisive jump, then patience. Wait for the middle of the auction, make one large jump to "
+        "thin out the field, then follow with patient minimum raises. When explaining, say which phase we are "
+        "in (waiting, the jump, patient raises) and how many rivals seem to remain."),
+}
+BUILTIN = [p.model_copy(update={"systemPrompt": STYLE_PROMPTS[p.id]}) for p in BUILTIN]
 DEFAULT_ID = "proxy"
 
 # Schema for the LLM that turns a Georgian sentence into parameters. Ranges are enforced
@@ -101,6 +131,16 @@ Mapping hints: patient / wait / last seconds -> entryTiming last_seconds with la
 maxBidFractionOfCeiling (0.75-0.85), minConfidence high, larger minMarginGel; greedy for deals / many cars ->
 more maxConcurrentLots. Unstated values: maxBidFractionOfCeiling 0.9, mid, minimum, minMarginGel 1500,
 minConfidence medium, maxConcurrentLots 2, walkAwayAfterOutbids 0."""
+
+
+PROMPT_MAX = 800
+
+
+def clean_prompt(text: str | None) -> str:
+    """User-written style text: control characters removed (newlines kept as spaces), length capped."""
+    t = re.sub(r"[\x00-\x1f\x7f-\x9f​-‏ -‮⁦-⁩]+", " ", str(text or ""))
+    t = t.replace("<", "(").replace(">", ")")  # cannot close or fake a tag
+    return re.sub(r" {2,}", " ", t).strip()[:PROMPT_MAX]
 
 
 class PersonalityError(ValueError):
@@ -174,12 +214,14 @@ class PersonalityStore:
         raise PersonalityError(f"unknown personality: {personality_id}")
 
     def draft_from_form(self, *, name: str, description_ka: str, raw_params: dict, user_id: str,
-                        style_note_ka: str = "") -> Personality:
+                        style_note_ka: str = "", system_prompt: str = "") -> Personality:
         return Personality(id=f"custom-{uuid.uuid4().hex[:8]}", name=name.strip()[:40] or "ჩემი სტილი",
                            ownerUserId=user_id, descriptionKa=description_ka.strip()[:300],
-                           styleNoteKa=style_note_ka.strip()[:300], params=params_from_raw(raw_params))
+                           styleNoteKa=style_note_ka.strip()[:300], systemPrompt=clean_prompt(system_prompt),
+                           params=params_from_raw(raw_params))
 
-    def draft_from_text(self, text_ka: str, user_id: str, llm: LLM | None = None) -> Personality:
+    def draft_from_text(self, text_ka: str, user_id: str, llm: LLM | None = None,
+                        system_prompt: str = "") -> Personality:
         """A Georgian sentence -> a draft personality. Nothing is saved until the user confirms
         the parsed result (`save`). GEL in the draft are whole lari; stored as tetri."""
         raw: dict
@@ -192,12 +234,14 @@ class PersonalityStore:
             raw = _heuristic_draft(text_ka)
         raw["minMarginGel"] = int(raw.get("minMarginGel", 1500)) * 100  # lari -> tetri
         return self.draft_from_form(name=str(raw.get("name", "")), description_ka=str(raw.get("descriptionKa", "")),
-                                    raw_params=raw, user_id=user_id, style_note_ka=text_ka)
+                                    raw_params=raw, user_id=user_id, style_note_ka=text_ka,
+                                    system_prompt=system_prompt)
 
     def save(self, personality: Personality) -> Personality:
         if personality.ownerUserId == "builtin" or any(personality.id == b.id for b in BUILTIN):
             raise PersonalityError("built-in personalities cannot be changed")
         personality = Personality.model_validate(personality.model_dump())  # re-validate ranges
+        personality = personality.model_copy(update={"systemPrompt": clean_prompt(personality.systemPrompt)})
         with self._lock:
             self._custom[personality.id] = personality
             self.path.parent.mkdir(parents=True, exist_ok=True)

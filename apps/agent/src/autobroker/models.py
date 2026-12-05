@@ -116,6 +116,9 @@ class Personality(BaseModel):
     ownerUserId: str = "builtin"
     descriptionKa: str
     styleNoteKa: str = ""  # tone only, untrusted, cannot change limits
+    # Style prompt shown to the chat model only (tone, explanations, which options to suggest).
+    # Built-ins are written by us; user-written ones are untrusted. Never read by money code.
+    systemPrompt: str = Field(default="", max_length=1200)
     params: PersonalityParams
 
 
@@ -173,22 +176,39 @@ class AuditEntry(BaseModel):
 
 
 class SoftPrefs(BaseModel):
-    """Weights 0..1. They change ranking only, never limits."""
+    """Weights 0..1 and wished-for categories. They change the order among lots that already
+    qualify, never a limit, a ceiling or whether a lot qualifies (strategy.score_lot)."""
     lowMileage: float = 0.0
     newer: float = 0.0
     cleanTitle: float = 0.0
     lightDamage: float = 0.0
+    cheapRepair: float = 0.0  # small repair bill relative to the car's value
+    runsAndDrives: float = 0.0  # the listing confirms it runs and drives
+    makes: list[str] = Field(default_factory=list)
+    models: list[str] = Field(default_factory=list)
+    fuels: list[str] = Field(default_factory=list)
+    bodyTypes: list[str] = Field(default_factory=list)
 
 
 class UserIntent(BaseModel):
-    """What the user asked for, as fixed fields. The LLM fills it; code applies it."""
+    """What the user asked for, as fixed fields. The LLM fills it; code applies it (intent.py).
+
+    Three kinds of field: scope (which lots are searched), exclusions (refusals, enforced at
+    search, at assessment and at the policy check) and soft preferences (`prefs`, order only)."""
     purpose: Literal["drive", "resell"] = "drive"
     makes: list[str] = Field(default_factory=list)
     models: list[str] = Field(default_factory=list)  # empty = any model (open hunt)
+    bodyTypes: list[str] = Field(default_factory=list)  # intent.BODY_TYPES
     yearFrom: int | None = None
     yearTo: int | None = None
     fuels: list[str] = Field(default_factory=list)
     maxOdometerKm: int | None = None
+    excludeMakes: list[str] = Field(default_factory=list)
+    excludeModels: list[str] = Field(default_factory=list)
+    excludeFuels: list[str] = Field(default_factory=list)
+    excludeLocations: list[str] = Field(default_factory=list)  # state code or city, as listings write it
+    requireRunsAndDrives: bool = False  # refuse lots the listing does not confirm as running
+    unsupported: list[str] = Field(default_factory=list)  # wishes no field can express: recorded, NOT applied
     budgetGelTetri: int | None = None  # ceiling on landed cost the user named
     quantity: int = 1
     horizon: Literal["now", "watch"] = "now"

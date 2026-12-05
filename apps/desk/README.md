@@ -32,5 +32,6 @@ session, the state and every action), `adapt.ts` (API shapes to the Desk's shape
 The seller's free text and the car photos still come from `src/data/lots.ts`: the agent API never
 returns seller text, because it is untrusted input.
 
-The rail's bottom button opens the operator console (`apps/web`, port 3000) on the same session:
-the audit journal and the demo controls (end a lot early, decline a card, mark a car as arrived worse).
+The audit journal and the demo controls (end a lot early, decline a card, mark a car as arrived
+worse) are in the operator console (`apps/web`, port 3000). Open it on the same session with
+`http://localhost:3000/?session=<id>`; the id is in the browser's localStorage as `autobroker.sessionId`.

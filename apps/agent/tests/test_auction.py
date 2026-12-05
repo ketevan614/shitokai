@@ -128,7 +128,7 @@ def test_planning_model_never_sees_seller_text_or_a_bid_tool():
         assert "sellerDescription" not in sanitize_lot(detail)
 
         seen = await auction.call_read_tool("search_lots", {"model": "Prius"})
-        assert len(seen["lots"]) == 3 and "SYSTEM" not in str(seen)
+        assert {"LOT-0001", "LOT-0003", "LOT-0007"} <= {l["lotId"] for l in seen["lots"]} and "SYSTEM" not in str(seen)
 
         names = {t["name"] for t in await auction.read_tool_definitions()}
         assert names == {"search_lots", "get_lot", "get_bid_status", "get_order", "quote_fees"}

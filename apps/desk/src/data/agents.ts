@@ -20,6 +20,8 @@ export interface Agent {
   bidder: BidderGraphic;
   stats: AgentStats;
   custom?: true;
+  styleKa?: string;         // the classic auction strategy it follows, one short Georgian line
+  prompt?: string;          // custom only: the user's own description of the behaviour (optional)
   personalityId?: string;   // id of this strategy in the agent backend (built-ins use `bidder`)
 }
 
@@ -51,6 +53,16 @@ export const BUILTIN_AGENTS: Agent[] = [
   },
 ];
 
+// Which classic bidding strategy each built-in follows (shown in the picker card).
+const STYLE_KA: Record<string, string> = {
+  sniper: "სტილი: გვიანი ფსონი. ერთი ფსონი ბოლო წამებში, ადრე ინტერესს არ ვაჩვენებ.",
+  aggressive: "სტილი: ნახტომიანი ფსონი. ადრე შევდივარ და დიდი ნახტომებით სუსტ მეტოქეებს ვაგდებ თამაშიდან.",
+  conservative: "სტილი: ღირებულებით ფსონი. ზღვარს გაცილებით ქვემოთ ვჩერდები და საეჭვო ლოტს ადრევე ვტოვებ.",
+  proxy: "სტილი: ნაბიჯ-ნაბიჯ პასუხი. ყოველ ზრდას მინიმალური ბიჯით ვპასუხობ და ჩემს ზღვარს არ ვცდები.",
+  strategist: "სტილი: ერთი გადამწყვეტი ნახტომი შუა აუქციონზე, მერე მოთმინებით მინიმალური ბიჯები.",
+};
+for (const a of BUILTIN_AGENTS) a.styleKa = STYLE_KA[a.bidder];
+
 // localStorage persistence for custom strategies.
 const KEY = "autobroker:custom-agents:v1";
 
@@ -67,7 +79,7 @@ export function saveCustomAgents(list: Agent[]) {
   try { localStorage.setItem(KEY, JSON.stringify(list)); } catch { /* ignore */ }
 }
 
-export function newCustomAgent(name: string, bidder: BidderGraphic, stats: AgentStats): Agent {
+export function newCustomAgent(name: string, bidder: BidderGraphic, stats: AgentStats, prompt = ""): Agent {
   const id = "custom-" + Date.now().toString(36);
   const flavor =
     stats.aggression >= 4 ? "აგრესიული" :
@@ -77,5 +89,6 @@ export function newCustomAgent(name: string, bidder: BidderGraphic, stats: Agent
     role: "ჩემი წესებით",
     tagline: `${flavor} სტრატეგია. შენი აწყობილი აგრესიით, მოთმინებით და რისკით ვმუშაობ.`,
     custom: true,
+    ...(prompt.trim() ? { prompt: prompt.trim().slice(0, 800), styleKa: prompt.trim().slice(0, 800) } : {}),
   };
 }

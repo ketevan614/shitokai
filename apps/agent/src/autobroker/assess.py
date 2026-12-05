@@ -14,6 +14,7 @@ from decimal import Decimal
 
 from . import firewall
 from .cost import CostModel
+from .intent import exclusion_hits
 from .kb.base import KnowledgeBase
 from .llm import LLM, LLMUnavailable
 from .models import DamageAssessment, DamagePart, FirewallReport, Lot, LotAssessment, Personality, UserIntent
@@ -386,11 +387,10 @@ def assess_lot(*, kb: KnowledgeBase, lot: Lot, seller_text: str, fx_usd_gel: Dec
     block: list[str] = []
     if fw.injectionSuspected:
         block.append("INJECTION_SUSPECTED")
-    if intent is not None:
-        codes = {lot.damagePrimary, lot.damageSecondary} - {None}
-        if (codes & set(intent.excludeDamage) or (intent.excludeSalvage and lot.titleType == "salvage")
-                or (intent.excludeAirbagsDeployed and fw.airbagsDeployed)):
-            block.append("USER_EXCLUDED")
+    # The user's refusals, judged on the listing plus what the screened text and the photos add
+    # (a flood the seller mentions or a photo shows counts like a listed one).
+    if exclusion_hits(lot, intent, cost_fw):
+        block.append("USER_EXCLUDED")
 
     next_bid = lot.currentBidUsd + step
     return LotAssessment(

@@ -82,7 +82,7 @@ export interface PersonalityParams {
 }
 
 export interface Personality {
-  id: string; name: string; ownerUserId: string; descriptionKa: string; styleNoteKa: string; params: PersonalityParams;
+  id: string; name: string; ownerUserId: string; descriptionKa: string; styleNoteKa: string; systemPrompt?: string; params: PersonalityParams;
 }
 
 export interface ChatMessage { role: "user" | "assistant"; text: string; at: string }
@@ -124,7 +124,7 @@ export interface MandateInput {
   rail: "solana" | "tbc"; allowedFuel: string[]; minYear: number;
 }
 
-export type DraftInput = { textKa: string } | { form: { name: string; descriptionKa: string; params: PersonalityParams } };
+export type DraftInput = { textKa: string } | { form: { name: string; descriptionKa: string; systemPrompt?: string; params: PersonalityParams } };
 
 export type DemoAction =
   | { action: "reset" }

@@ -1,5 +1,5 @@
 // Turns the agent API's shapes into the ones the Desk screens were designed around.
-import { DAMAGE_MAP, FUEL_MAP, LOTS, STOCK_PHOTOS, bodyOf, humanizeEnds, type Lot } from "../data/lots";
+import { DAMAGE_MAP, FUEL_MAP, LOTS, STOCK_PHOTOS, bodyOf, humanizeEnds, sellerDescriptionFor, type Lot } from "../data/lots";
 import type { AgentStats } from "../data/agents";
 import type { Lot as ApiLot, LotAssessment, PersonalityParams, State } from "./types";
 
@@ -25,7 +25,7 @@ export function toDeskLot(l: ApiLot, now: number): Lot {
     bid: Math.round(l.currentBidUsd / 100), ceiling: known?.ceiling ?? 0,
     minIncrement: Math.round(l.minIncrementUsd / 100),
     endsInSec: l.status === "open" ? sec : 0, endsLabel: endsLabel(l.status === "open" ? sec : 0),
-    location: l.location, sellerDescription: known?.sellerDescription ?? "",
+    location: l.location, sellerDescription: sellerDescriptionFor(l.lotId),
     photo: known?.photo ?? l.photos[0] ?? STOCK_PHOTOS[`${l.make} ${l.model}`] ?? null,
     titleType: l.titleType === "clean" ? "clean" : "salvage",
   };

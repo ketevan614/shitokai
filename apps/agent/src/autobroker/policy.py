@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import time
 
+from .intent import exclusion_hits
 from .models import Decision, LotAssessment, MandateView, Personality, UserIntent
 from .money import cents_to_usdc_units, fmt_gel, fmt_usd, usdc_units_to_cents
 from .vocab import CONFIDENCE_ORDER
@@ -98,14 +99,10 @@ def check(
     if (mandate.allowedFuel and lot.fuel not in mandate.allowedFuel) or lot.year < mandate.minYear:
         add("CATEGORY_NOT_ALLOWED")
 
-    if intent is not None:
-        lot_damage = {lot.damagePrimary, lot.damageSecondary} - {None}
-        if (
-            lot_damage & set(intent.excludeDamage)
-            or (intent.excludeSalvage and lot.titleType == "salvage")
-            or (intent.excludeAirbagsDeployed and fw.airbagsDeployed)
-        ):
-            add("USER_EXCLUDED")
+    # Checked again here, on the intent as it is now: an exclusion added after the lot was
+    # assessed, or a bid on a lot the search never offered, is still refused.
+    if exclusion_hits(lot, intent, fw, assessment.damage.extraDamageCodes):
+        add("USER_EXCLUDED")
 
     if mandate.lotsWon >= mandate.maxLots:
         add("MAX_LOTS_REACHED", f"{mandate.lotsWon}/{mandate.maxLots}")
@@ -130,7 +127,7 @@ def check(
     if bid_cents > assessment.landedCeilingUsd:
         add(
             "OVER_LANDED_COST",
-            f"ლიმიტი {fmt_gel(mandate.landedCostLimitTetri)}, "
+            f"ლიმიტი {fmt_gel(min((x for x in (mandate.landedCostLimitTetri, intent.budgetGelTetri if intent else None) if x), default=0))}, "
             f"ლიმიტში ეტევა ფსონი {fmt_usd(assessment.landedCeilingUsd)}-მდე",
         )
 

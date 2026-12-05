@@ -51,6 +51,7 @@ from .base import (
 
 FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "lots.json"
 MOCK_ONLY_FIELDS = ("endsInSeconds", "rivalCeilingUsd", "rivalReactionSeconds", "finalPricesUsd")
+RELIST_MIN_SECONDS = 300.0  # a re-listed lot runs at least this long
 RIVAL = "__rival__"  # leader marker for the rival bots; never a valid mandate address
 RIVAL_OPEN_FRACTION = 0.2  # the first rival bid lands at ~20% of the lot's duration
 DELIVERY_STEPS = ["not_started", "at_yard", "shipped", "in_poti", "delivered"]
@@ -147,6 +148,9 @@ class MockAuction:
         self._lots_path = Path(lots_path) if lots_path else FIXTURE_PATH
         self._seed = seed
         self.decline_next_payment = False
+        # Demo servers set this: a lot that closes with no bid from any of our mandates is listed
+        # again with a fresh timer. Off by default so tests see a lot stay closed.
+        self.relist = False
         self.reset()
 
     # ------------------------------------------------------------------ state
@@ -166,20 +170,25 @@ class MockAuction:
         self._seq = 0
         self.decline_next_payment = False
         loaded_at = self._now()
-        for raw in json.loads(self._lots_path.read_text(encoding="utf-8")):
-            raw = dict(raw)
-            extra = {k: raw.pop(k, None) for k in MOCK_ONLY_FIELDS}
-            duration = float(extra["endsInSeconds"])
-            ends_at = loaded_at + duration
-            lot = Lot(**raw, endsAt=_iso(ends_at), status="open")
-            self._lots[lot.lotId] = _LotState(
-                lot=lot,
-                opens_at=loaded_at + duration * RIVAL_OPEN_FRACTION,
-                ends_at=ends_at,
-                rival_ceiling=int(extra["rivalCeilingUsd"]),
-                rival_reaction=float(extra["rivalReactionSeconds"]),
-                final_prices=[int(p) for p in (extra["finalPricesUsd"] or [])],
-            )
+        self._fixtures = {raw["lotId"]: raw for raw in json.loads(self._lots_path.read_text(encoding="utf-8"))}
+        for raw in self._fixtures.values():
+            self._list(raw, loaded_at)
+
+    def _list(self, raw: dict, at: float, min_seconds: float = 0.0) -> None:
+        """Put one fixture lot up for sale with its timer starting at `at`."""
+        raw = dict(raw)
+        extra = {k: raw.pop(k, None) for k in MOCK_ONLY_FIELDS}
+        duration = max(float(extra["endsInSeconds"]), min_seconds)
+        ends_at = at + duration
+        lot = Lot(**raw, endsAt=_iso(ends_at), status="open")
+        self._lots[lot.lotId] = _LotState(
+            lot=lot,
+            opens_at=at + duration * RIVAL_OPEN_FRACTION,
+            ends_at=ends_at,
+            rival_ceiling=int(extra["rivalCeilingUsd"]),
+            rival_reaction=float(extra["rivalReactionSeconds"]),
+            final_prices=[int(p) for p in (extra["finalPricesUsd"] or [])],
+        )
 
     def _id(self, prefix: str, sep: str = "-") -> str:
         self._seq += 1
@@ -195,6 +204,7 @@ class MockAuction:
         overdue invoices."""
         now = self._now()
         self._resolve_captures(now)
+        again: list[str] = []
         for st in self._lots.values():
             if st.finished:
                 continue
@@ -206,6 +216,10 @@ class MockAuction:
                 self._rival_bid(st, due)
             if now >= st.ends_at:
                 self._close(st, now)
+                if self.relist and not st.bid_ids:
+                    again.append(st.lot.lotId)
+        for lot_id in again:  # nobody of ours bid: the same car comes up again, so the catalogue never runs dry
+            self._list(self._fixtures[lot_id], now, RELIST_MIN_SECONDS)
         self._cancel_overdue(now)
 
     # ----------------------------------------------------------------- rivals

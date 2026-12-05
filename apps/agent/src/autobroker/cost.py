@@ -50,6 +50,7 @@ class CostModel:
         # --- repair: parts and labour -------------------------------------------------
         self.lines: list[RepairLine] = []
         body_type = getattr(kb.resolve_model(lot.make, lot.model), "bodyType", None)
+        self.body_type: str = body_type or ""
         parts = [(p.partCode, p.action) for p in damage.parts]
         jobs = list(damage.jobs)
         if firewall.airbagsDeployed:
@@ -85,6 +86,13 @@ class CostModel:
                 confidence = _weaker(confidence, "medium") if line.n else "low"
             elif line.n < MIN_RECORDS_FOR_HIGH:
                 confidence = _weaker(confidence, "medium")
+        # A part priced from other models of the same body type is a class average too, however
+        # many rows it has: the KB says so in the note, and the estimate must not read as "high".
+        borrowed = sorted({s.field.split(".", 1)[1] for s in self.sources
+                           if s.field.startswith("repair.") and "body_type_fallback" in (s.note or "")})
+        for code in borrowed:
+            self.notes.append(f"PART_PRICE_FROM_OTHER_MODELS:{code}")
+            confidence = _weaker(confidence, "medium")
 
         damage_codes = {lot.damagePrimary, lot.damageSecondary, *firewall.extraDamageCodes} - {None}
         if firewall.floodMentioned:
@@ -105,6 +113,12 @@ class CostModel:
         self.sources.append(SourceRef(field="customsGel", kbRecordIds=[str(r) for r in customs.ruleIds]))
         if not customs.ruleIds:
             self.notes.append("CUSTOMS_RULES_MISSING")
+            confidence = "low"
+
+        # The fee is looked up per bid. If the table has no band for this lot's price, every total
+        # would silently carry a zero fee: say so and stop trusting the figure.
+        if kb.auction_fee(lot.currentBidUsd + (lot.minIncrementUsd or 0)).ruleId is None:
+            self.notes.append("AUCTION_FEE_RULE_MISSING")
             confidence = "low"
 
         ship = kb.shipping_cost(lot.location, body_type)

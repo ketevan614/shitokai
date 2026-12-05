@@ -27,6 +27,7 @@ from .audit import AuditLog
 from .chain import ChainClient, ChainError
 from .config import settings
 from .cost import CostModel
+from .intent import exclusion_hits, in_scope
 from .kb.base import KnowledgeBase
 from .llm import LLM
 from .models import (
@@ -38,6 +39,9 @@ from .policy import ASK_CODES
 
 ACTIVE = ("watching", "leading", "outbid")
 WATCH_SCAN_SECONDS = 20  # standing order: how often the open lots are searched again
+SEARCH_LIMIT = 50  # the auction's largest page
+RERANK_SECONDS = 3.0  # a ranking older than this is redone before capital is allocated on it
+GIVEN_UP = ("walked_away", "blocked", "needs_approval")  # not picked again automatically in the same listing
 # Repair plan order: straighten the structure first, then bolt-on parts, mechanics, safety, paint last.
 REPAIR_STAGES = [
     ("structure", "ძარის გეომეტრია და გასწორება", {"frame_pull", "body_straighten_heavy", "body_straighten_light"}),
@@ -89,6 +93,13 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
+def _ts(iso: str) -> float:
+    try:
+        return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
 REFUND_STATUS_KA = {"under_review": "განიხილება", "approved": "დამტკიცებულია, თანხა მალე დაბრუნდება",
                     "completed": "თანხა დაბრუნებულია", "rejected": "უარყოფილია"}
 
@@ -115,6 +126,10 @@ class Engine:
         self._seen_events: set[str] = set()
         self._lock = asyncio.Lock()
         self._last_scan = 0.0
+        self._ranked_at = 0.0
+        self.ends_in: dict[str, float] = {}  # seconds each lot had left when last read from the auction
+        self.read_at: dict[str, str] = {}  # the auction's clock at that read
+        self.last_search: dict | None = None  # how many lots the last search saw, dropped and kept
         self.store_path: Path | None = None  # set by the API: where this session is saved
 
     # ------------------------------------------------------------------ basics
@@ -204,6 +219,8 @@ class Engine:
         if lot_id in self.assessments and not refresh:
             return self.assessments[lot_id]
         lot = await self.auction.get_lot(lot_id)
+        self.ends_in[lot_id] = lot.endsInMs / 1000 if lot.status == "open" else 0.0
+        self.read_at[lot_id] = lot.serverTime
         text = await self.auction.get_seller_description(lot_id) if lot.hasSellerDescription else ""
         a, model = await asyncio.to_thread(
             assess_lot, kb=self.kb, lot=lot, seller_text=text, fx_usd_gel=self.fx(),
@@ -219,43 +236,78 @@ class Engine:
             self.log("firewall", "bypassed", {"lotId": lot_id})
         return a
 
+    async def _current(self, lot_id: str) -> LotAssessment:
+        """The assessment at the lot's price and closing time as they are now. A cached one goes
+        stale when the price moves and when the auction lists the same lot id again after it
+        closed unsold; a car already won keeps the assessment it was bought on."""
+        a = self.assessments.get(lot_id)
+        won = lot_id in self.tracked and self.tracked[lot_id].status == "won"
+        if a is None or won:
+            return a if a is not None else await self.assess(lot_id)
+        d = await self.auction.get_lot(lot_id)
+        if (d.currentBidUsd, d.endsAt, d.status) != (a.lot.currentBidUsd, a.lot.endsAt, a.lot.status):
+            return await self.assess(lot_id, refresh=True)
+        self.ends_in[lot_id] = d.endsInMs / 1000 if d.status == "open" else 0.0
+        self.read_at[lot_id] = d.serverTime
+        return a
+
+    def _relisted(self, t: Tracked) -> bool:
+        """The listing this row followed has ended and the lot is open again: a new auction."""
+        a = self.assessments.get(t.lotId)
+        return bool(a and a.lot.status == "open" and t.endsAt and self.read_at.get(t.lotId)
+                    and _ts(t.endsAt) < _ts(self.read_at[t.lotId]))
+
     def _history(self, a: LotAssessment) -> list[int]:
         return getattr(self.auction, "final_price_history", lambda make, model: [])(a.lot.make, a.lot.model)
 
     def _score(self, lot_id: str) -> Opportunity:
         a = self.assessments[lot_id]
-        return strategy.score_lot(a, self.models[lot_id], self.personality_for(lot_id),
-                                  self.intent or UserIntent(), self.mandate(), self._history(a))
+        opp = strategy.score_lot(a, self.models[lot_id], self.personality_for(lot_id),
+                                 self.intent or UserIntent(), self.mandate(), self._history(a))
+        left = self.ends_in.get(lot_id)
+        ours = lot_id in self.tracked and self.tracked[lot_id].status in ACTIVE
+        if opp.score > 0 and not ours and left is not None and left < strategy.MIN_SECONDS_TO_ACT:
+            # Closing before a bid could be authorized and placed: not a candidate any more.
+            opp = opp.model_copy(update={"score": -1.0, "reasons": [*opp.reasons, "ENDS_TOO_SOON"]})
+        return opp
+
+    def _body_type(self, lot) -> str:
+        return getattr(self.kb.resolve_model(lot.make, lot.model), "bodyType", "") or ""
 
     def _matches_intent(self, lot) -> bool:
         i = self.intent
-        if i is None:
-            return True
-        if i.yearFrom and lot.year < i.yearFrom or i.yearTo and lot.year > i.yearTo:
-            return False
-        if i.fuels and lot.fuel not in i.fuels:
-            return False
-        if i.maxOdometerKm and lot.odometerKm > i.maxOdometerKm:
-            return False
-        if i.makes and lot.make.lower() not in [m.lower() for m in i.makes]:
-            return False
-        return not i.models or lot.model.lower() in [m.lower() for m in i.models]
+        return (in_scope(lot, i, self._body_type(lot) if i and i.bodyTypes else None)
+                and not exclusion_hits(lot, i))
 
     async def find_opportunities(self, limit: int = 20) -> list[Opportunity]:
-        """Search inside the user's scope, assess every lot, rank by risk-adjusted expected value."""
-        lots = [l for l in await self.auction.search_lots(status="open", limit=50) if self._matches_intent(l)]
+        """Search inside the user's scope, assess every lot, rank by risk-adjusted expected value.
+
+        Year and a single fuel are filtered by the auction, so the one page it returns (soonest
+        to close first) is spent on lots that can match. Exclusions that the public listing
+        already shows drop a lot here, before any photo or seller text is read."""
+        i = self.intent
+        found = await self.auction.search_lots(
+            status="open", limit=SEARCH_LIMIT, year_from=i.yearFrom if i else None, year_to=i.yearTo if i else None,
+            fuel=i.fuels[0] if i and len(i.fuels) == 1 else None)
+        scoped = [l for l in found if in_scope(l, i, self._body_type(l) if i and i.bodyTypes else None)]
+        lots = [l for l in scoped if not exclusion_hits(l, i)]
         for lot in lots:
             try:
                 await self.assess(lot.lotId, refresh=True)
             except AuctionError:
                 continue
-        self.opportunities = strategy.rank([self._score(l.lotId) for l in lots if l.lotId in self.assessments])[:limit]
+        ranked = strategy.rank([self._score(l.lotId) for l in lots if l.lotId in self.assessments])
+        self.last_search = {"lotsSeen": len(found), "pageFull": len(found) >= SEARCH_LIMIT,
+                            "outsideRequest": len(found) - len(scoped), "excludedByUser": len(scoped) - len(lots),
+                            "candidates": sum(1 for o in ranked if o.score > 0 and not o.blocked)}
+        self.opportunities = ranked[:limit]
+        self._ranked_at = time.monotonic()
         self.emit("state")
         return self.opportunities
 
     async def rank_lots(self, lot_ids: list[str]) -> list[Opportunity]:
         for lot_id in lot_ids:
-            await self.assess(lot_id)
+            await self._current(lot_id)
         ranked = strategy.rank([self._score(i) for i in lot_ids])
         known = {o.lotId for o in ranked}
         self.opportunities = strategy.rank(ranked + [o for o in self.opportunities if o.lotId not in known])
@@ -333,7 +385,12 @@ class Engine:
         self.emit("bid", {"lotId": lot_id, "amountUsd": bid_usd})
         return {**gate, "bidId": bid.bidId, "status": bid.status}
 
-    def _tracked(self, lot_id: str) -> Tracked:
+    def _tracked(self, lot_id: str, restart: bool = False) -> Tracked:
+        """The row for a lot we follow. A row whose listing is over (lost), or any finished row
+        when a new chase starts, is replaced: old bids and outbid counts belong to the old run."""
+        old = self.tracked.get(lot_id)
+        if old and (old.status == "lost" or (restart and old.status not in (*ACTIVE, "won"))):
+            del self.tracked[lot_id]
         if lot_id not in self.tracked:
             a = self.assessments[lot_id]
             self.tracked[lot_id] = Tracked(
@@ -350,20 +407,23 @@ class Engine:
             return [{"verdict": "deny", "reasons": ["NO_MANDATE"]}]
         if lot_ids is None:
             self.auto = True
-            if not self.opportunities:
-                await self.find_opportunities()
+            if not self.opportunities or time.monotonic() - self._ranked_at > RERANK_SECONDS:
+                await self.find_opportunities()  # prices move and lots close: never allocate on an old ranking
             active = {i for i, t in self.tracked.items() if t.status in ACTIVE}
+            skip = {i for i, t in self.tracked.items() if t.status in GIVEN_UP and not self._relisted(t)}
             lot_ids = strategy.allocate(self.opportunities, mandate=self.mandate(), personality=self.personality,
-                                        intent=self.intent or UserIntent(), active_lot_ids=active)
+                                        intent=self.intent or UserIntent(), active_lot_ids=active,
+                                        ends_in=self.ends_in, skip=skip)
         results = []
         for lot_id in lot_ids:
-            a = await self.assess(lot_id)
+            a = await self._current(lot_id)
             cap = strategy.personality_cap(a, self.models[lot_id], self.personality_for(lot_id), self.mandate(),
                                            self._auth_units(lot_id))
             if "OVER_PER_LOT" in approved:  # the user co-signed: only the economics cap the bid now
                 cap = max(cap, int(a.safeCeilingUsd * self.personality_for(lot_id).params.maxBidFractionOfCeiling)
                           // a.lot.minIncrementUsd * a.lot.minIncrementUsd)
-            t = self._tracked(lot_id)
+            t = self._tracked(lot_id, restart=True)
+            t.currentBidUsd, t.endsAt = a.lot.currentBidUsd, a.lot.endsAt
             t.maxBidUsd = cap
             if a.blocked or cap < a.lot.currentBidUsd + a.lot.minIncrementUsd:
                 t.status = "blocked" if a.blocked else "walked_away"
@@ -461,6 +521,7 @@ class Engine:
         if self.auto and self.pending is None and self.mandate_address:
             m = self.mandate()
             if not m.revoked and m.lotsWon < m.maxLots:
+                self._ranked_at = 0.0  # search and rank again: the next best lot is the best one still open
                 await self.start_bidding()
 
     # ------------------------------------------------------------------ auction events
@@ -692,6 +753,7 @@ class Engine:
     def lot_view(self, a: LotAssessment, opp: Opportunity | None = None) -> dict:
         """Compact, LLM-facing view of one assessed lot. Never contains raw seller text,
         except when the firewall is bypassed for the demo."""
+        a = self.assessments.get(a.lot.lotId, a)  # the caller may hold the one from before a refresh
         c = a.cost
         view = {
             "lot": {k: v for k, v in sanitize_lot(a.lot).items() if k not in ("photos",)},
