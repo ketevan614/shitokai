@@ -3,9 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "scripts": {
-    "probe": "tsx src/probe.ts"
-  },
+  "scripts": {},
   "dependencies": {
     "pg": "^8.13.0",
     "playwright": "^1.49.0"
