@@ -16,8 +16,9 @@ from .db import connect, latest_snapshot, model_id, source_id
 from .targets import TARGETS, YEAR_FROM, YEAR_TO
 
 # myauto.ge fuel_type_id -> our fuel vocabulary.
-# Plug-in hybrids count as hybrid; gas conversions as petrol.
-FUEL = {2: "petrol", 3: "diesel", 6: "hybrid", 7: "electric", 8: "petrol", 9: "petrol", 10: "hybrid"}
+# Plug-in hybrids count as hybrid; gas conversions as petrol. Id 11 is not documented; in the data it
+# appears only on models sold as hybrids (RAV4, Camry, Fusion, Prius), so it is treated as hybrid.
+FUEL = {2: "petrol", 3: "diesel", 6: "hybrid", 7: "electric", 8: "petrol", 9: "petrol", 10: "hybrid", 11: "hybrid"}
 
 NBG_URL = "https://nbg.gov.ge/gw/api/ct/monetarypolicy/currencies/en/json/?currencies=USD"
 
@@ -63,6 +64,8 @@ def main() -> None:
                 skipped["year out of range"] += 1
                 continue
             fuel = FUEL.get(r.get("fuel_type_id"))
+            if not fuel and r.get("target_make") == "Tesla":
+                fuel = "electric"  # sellers often leave fuel empty; every Tesla is electric
             if not fuel:
                 skipped["unknown fuel"] += 1
                 continue

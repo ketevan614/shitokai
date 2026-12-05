@@ -30,9 +30,22 @@ CODES: dict[str, list[str]] = {
     "windshield": ["windshield"],
     "condenser": ["condenser"],
     "suspension": ["suspension_front", "suspension_rear"],
+    "radiator": ["radiator"],
+    "radiator_support": ["radiator_support"],
+    "airbag": ["airbag_driver", "airbag_passenger"],
 }
 
-VEHICLE_LINE = re.compile(r"^(.*)\s([0-9]{4})-([0-9]{4})\Z")  # e.g. "TOYOTA Prius 2012-2015"
+# Categories that mix several kinds of part: only ads whose (site-assigned) title is listed are kept.
+TITLE_CODES: dict[str, dict[str, list[str]]] = {
+    "airbag": {
+        "საჭის უსაფრთხოების ბალიში": ["airbag_driver"],  # steering wheel airbag
+        "წინა დაფის უსაფრთხოების ბალიში": ["airbag_passenger"],  # dashboard airbag
+    },
+    "radiator_support": {"რადიატორის პანელი (ეკრანი)": ["radiator_support"]},
+}
+
+# "TOYOTA Prius 2012-2015" or, for a single model year, "TESLA Model 3 2018"
+VEHICLE_LINE = re.compile(r"^(.*)\s([0-9]{4})(?:-([0-9]{4}))?\Z")
 SIDED = re.compile(r"_(l|r|fl|fr|rl|rr)\Z")
 AXLED = re.compile(r"^(door|suspension)_")
 PHONE = re.compile(r"(\+?995[\s-]?)?5[0-9]{2}[\s-]?[0-9]{2,3}[\s-]?[0-9]{2,3}[\s-]?[0-9]{0,2}")
@@ -93,9 +106,12 @@ def main() -> None:
 
         saved = 0
         skipped: Counter[str] = Counter()
+        ad_ids: set[str] = set()
+        kept_ids: list[str] = []
         for r in rows:
+            ad_ids.add(str(r["id"]))
             pieces: list[str] = r["pieces"]
-            vi = next((i for i, p in enumerate(pieces) if re.search(r"\s[0-9]{4}-[0-9]{4}\Z", p)), -1)
+            vi = next((i for i, p in enumerate(pieces) if VEHICLE_LINE.match(p)), -1)
             m = VEHICLE_LINE.match(pieces[vi]) if vi >= 0 else None
             if not m:
                 skipped["no vehicle line"] += 1
@@ -104,7 +120,8 @@ def main() -> None:
             if not target:
                 skipped["other model"] += 1
                 continue
-            year_from, year_to = int(m.group(2)), int(m.group(3))
+            year_from = int(m.group(2))
+            year_to = int(m.group(3) or m.group(2))
             if year_to < YEAR_FROM or year_from > YEAR_TO:
                 skipped["years out of range"] += 1
                 continue
@@ -122,11 +139,20 @@ def main() -> None:
                 skipped["no price"] += 1
                 continue
 
+            if "დაზიანებული" in pieces:  # sold as damaged: not a usable price
+                skipped["damaged"] += 1
+                continue
             condition = "new" if "ახალი" in pieces else "used"
             # Seller-written title; remove anything that looks like a phone number.
             title = PHONE.sub("", pieces[vi + 1] if vi + 1 < len(pieces) else "").strip()
 
-            for code in narrow(CODES.get(r["part"], []), title):
+            codes = CODES.get(r["part"], [])
+            if r["part"] in TITLE_CODES:
+                codes = TITLE_CODES[r["part"]].get(title, [])
+                if not codes:
+                    skipped["other sub-part"] += 1
+                    continue
+            for code in narrow(codes, title):
                 conn.execute(
                     """insert into part_price
                          (model_id, year_from, year_to, part_code, condition, price_tetri, title_ka,
@@ -137,7 +163,15 @@ def main() -> None:
                     (model_ids[target.model], year_from, year_to, code, condition,
                      math.floor(gel * 100 + 0.5), title, src, f"{r['id']}:{code}"),
                 )
+                kept_ids.append(f"{r['id']}:{code}")
                 saved += 1
+
+        # Remove rows a previous run saved for these ads under a code this run no longer assigns.
+        conn.execute(
+            "delete from part_price where source_id = %s "
+            "and split_part(external_id, ':', 1) = any(%s) and external_id <> all(%s)",
+            (src, list(ad_ids), kept_ids),
+        )
 
         conn.execute(
             "update scrape_run set finished_at = now(), rows_fetched = %s, rows_saved = %s where id = %s",
