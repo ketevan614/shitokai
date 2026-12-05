@@ -1,9 +1,0 @@
-job_code,body_type,price_low_tetri,price_high_tetri,note_ka,source_id
-paint_panel,,15000,25000,ერთი დეტალის შეღებვა,2
-body_straighten_light,,10000,30000,მსუბუქი გასწორება (თუნუქის სამუშაო),2
-body_straighten_heavy,,40000,100000,მძიმე გასწორება,2
-frame_pull,,60000,150000,ძარის გეომეტრიის აღდგენა (სტაპელი),2
-airbag_reset,,20000,50000,აირბაგის ბლოკის აღდგენა,2
-mechanical_diag,,5000,10000,კომპიუტერული დიაგნოსტიკა,2
-alignment,,4000,8000,ნახარის გასწორება (რაზვალი),2
-hybrid_battery_swap,,15000,30000,ჰიბრიდული ბატარეის შეცვლა (ხელობა),2

@@ -1,7 +1,0 @@
-id,name,url,method,fetched_at
-1,Seed: part prices (manual estimate),,estimate,2026-12-05
-2,Seed: labour prices (manual estimate),,estimate,2026-12-05
-3,Seed: customs rules (from memory - verify against rs.ge),https://www.rs.ge,estimate,2026-12-05
-4,Seed: shipping rates (manual estimate),,estimate,2026-12-05
-5,Seed: auction buyer fees (manual estimate),,estimate,2026-12-05
-6,Seed: resale listings (manual estimate),,estimate,2026-12-05
