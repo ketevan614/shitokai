@@ -275,7 +275,8 @@ class MockAuction:
             self._emit("lot.won", bid.mandate, now, bidId=winner_id, lotId=lot.lotId,
                        orderId=order.orderId, invoice=order.invoice.model_dump(mode="json"))
         else:
-            lot.status = "closed"  # a rival took it, or nobody bid
+            # As in API.md: "sold" when a rival won it, "closed" only when nobody bid.
+            lot.status = "sold" if st.leader == RIVAL else "closed"
         # The latest bid of every other mandate is lost; the auction releases its BidAuth itself.
         for bid_id in reversed(st.bid_ids):
             bid = self._bids[bid_id]
