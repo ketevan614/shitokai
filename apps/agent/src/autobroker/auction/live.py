@@ -21,7 +21,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from .base import AuctionError, AuctionEvent, Bid, Order
+from .base import AuctionError, AuctionEvent, Bid, Order, Registration
 
 log = logging.getLogger(__name__)
 
@@ -108,6 +108,7 @@ class LiveAuction:
         self._events: list[AuctionEvent] = []
         self._bids: dict[tuple[str, str], tuple[str, str]] = {}  # (mandate, lotId) -> (bidId, last status)
         self._orders: dict[str, tuple] = {}  # orderId -> _snapshot()
+        self._holds: set[str] = set()  # card-rail mandates whose hold the user has not approved yet
 
     def _session(self, mandate: str | None) -> _Session:
         if mandate not in self._sessions:
@@ -135,6 +136,8 @@ class LiveAuction:
             self._bids[(mandate, result.lotId)] = (result.bidId, result.status)
         elif mandate and isinstance(result, Bid) and self._bids[(mandate, result.lotId)][0] != result.bidId:
             self._bids[(mandate, result.lotId)] = (result.bidId, result.status)  # a raise is a new bid
+        if isinstance(result, Registration) and result.status == "pending_hold":
+            self._holds.add(result.mandate)  # the bank's answer comes later, through its callback
         if mandate and isinstance(result, Order) and result.orderId not in self._orders:
             self._orders[result.orderId] = _snapshot(mandate, result)
 
@@ -148,6 +151,19 @@ class LiveAuction:
 
     async def poll_once(self) -> None:
         """Compare our open bids and orders with the server and queue an event for every change."""
+        for mandate in list(self._holds):
+            try:
+                reg: Registration = await self._session(mandate).call("get_mandate_registration", mandate)
+            except AuctionError:
+                continue
+            if reg.status == "pending_hold":
+                continue
+            self._holds.discard(mandate)
+            tbc = reg.hold.tbcPayId if reg.hold else mandate
+            if reg.status == "active":
+                self._emit("mandate.ready", mandate, tbc, buyingPowerUsd=reg.buyingPowerUsd)
+            else:
+                self._emit("mandate.failed", mandate, tbc, reason="HOLD_DECLINED")
         for (mandate, lot_id), (bid_id, last) in list(self._bids.items()):
             if last not in OPEN_BID:
                 continue
