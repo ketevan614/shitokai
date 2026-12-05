@@ -12,7 +12,6 @@
     "db:reset": "docker compose down -v && docker compose up -d postgres",
     "build": "pnpm -r build",
     "test": "pnpm -r test",
-    "kb:migrate": "pnpm --filter @autobroker/kb migrate",
-    "kb:seed": "pnpm --filter @autobroker/kb seed"
+    "kb:migrate": "pnpm --filter @autobroker/kb migrate"
   }
 }

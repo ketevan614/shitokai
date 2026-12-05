@@ -93,3 +93,19 @@ create index if not exists part_price_lookup_idx on part_price (model_id, part_c
 create index if not exists resale_listing_lookup_idx on resale_listing (model_id, year);
 create index if not exists kb_doc_embedding_idx on kb_doc using hnsw (embedding vector_cosine_ops);
 create index if not exists kb_doc_text_norm_trgm_idx on kb_doc using gin (text_norm gin_trgm_ops);
+
+-- Additions for the ongoing scraper (not in the brief's schema; additive only).
+-- external_id = the listing's id on the source site, so a repeat run updates a row instead of duplicating it.
+alter table resale_listing add column if not exists external_id text;
+alter table part_price add column if not exists external_id text;
+create unique index if not exists resale_listing_external_idx on resale_listing (source_id, external_id) where external_id is not null;
+create unique index if not exists part_price_external_idx on part_price (source_id, external_id) where external_id is not null;
+
+create table if not exists scrape_run (     -- heartbeat / log of every scraper job run
+  id bigserial primary key,
+  job text,
+  started_at timestamptz default now(),
+  finished_at timestamptz,
+  rows_fetched int, rows_saved int,
+  error text
+);
