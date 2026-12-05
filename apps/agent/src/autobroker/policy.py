@@ -33,7 +33,7 @@ REASON_TEXT_KA: dict[str, str] = {
     "MANDATE_INACTIVE": "მანდატი აღარ მოქმედებს: გაუქმებულია ან ვადა გაუვიდა.",
     "INJECTION_SUSPECTED": "ლოტის აღწერაში საეჭვო მითითებები აღმოჩნდა — ლოტი დაბლოკილია.",
     "CATEGORY_NOT_ALLOWED": "ეს ავტომობილი მანდატით დაშვებულ კატეგორიაში არ შედის.",
-    "USER_EXCLUDED": "ლოტი თქვენ მიერ გამორიცხულ პირობებში ხვდება.",
+    "USER_EXCLUDED": "ლოტს აქვს მახასიათებელი, რომელიც თქვენ გამორიცხეთ.",
     "MAX_LOTS_REACHED": "მანდატით დაშვებული ლოტების რაოდენობა ამოწურულია.",
     "OVER_TOTAL_CAP": "ფსონი აღემატება მანდატის საერთო ლიმიტს.",
     "ABOVE_SAFE_CEILING": "ფსონი აღემატება უსაფრთხო ზღვარს — მინიმალური მოგება აღარ რჩება.",
@@ -115,7 +115,7 @@ def check(
     over_total = committed_units + bid_units > mandate.totalCap
     if over_total:
         free_units = max(mandate.totalCap - committed_units, 0)
-        add("OVER_TOTAL_CAP", f"გადასახდელი {fmt_usd(charge_cents)}, თავისუფალია {_units_usd(free_units)}")
+        add("OVER_TOTAL_CAP", f"გადასახდელია {fmt_usd(charge_cents)}, თავისუფალია {_units_usd(free_units)}")
 
     if bid_cents > assessment.valueCeilingUsd:
         add(

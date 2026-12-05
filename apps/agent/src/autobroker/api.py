@@ -186,14 +186,14 @@ async def answer(sid: str, body: AnswerIn):
     e = agent.e
     result = await e.answer(body.askId, body.choice)
     if "error" in result:
-        raise ApiError(result["error"], "ეს კითხვა აღარ არის აქტიური", 409)
+        raise ApiError(result["error"], "ეს კითხვა აღარ არის აქტუალური", 409)
     lot = result.get("lotId") or ""
     inner = result.get("result") or {}
     if body.choice == "decline":
         reply = f"გასაგებია, {lot} გამოვტოვე. ვაგრძელებ შემდეგი საუკეთესო ვარიანტით." if lot else "გასაგებია."
     elif inner.get("verdict") == "allow":
         cap = f" {fmt_usd(inner['maxBidUsd'])}-მდე" if inner.get("maxBidUsd") else ""
-        reply = f"დადასტურება მიღებულია. {lot}-ზე ვაგრძელებ{cap}, ავტორიზაცია ბლოკჩეინზე გაფორმდა."
+        reply = f"დადასტურება მიღებულია. {lot}-ზე ფსონებს ვაგრძელებ{cap}, ავტორიზაცია ბლოკჩეინზე ჩაიწერა."
     else:
         reply = (f"დაადასტურეთ, მაგრამ ფსონი ვერ დაიდო: {inner.get('explanationKa') or ', '.join(inner.get('reasons', []))}"
                  if inner else "მადლობა, პასუხი მიღებულია.")
@@ -322,7 +322,7 @@ async def webhook(request: Request):
 # ---------------------------------------------------------------------- demo controls (mock auction only)
 def _mock():
     if settings().auction_mode != "mock":
-        raise ApiError("MOCK_ONLY", "ეს ღილაკი მხოლოდ სატესტო აუქციონზე მუშაობს; რეალურზე გამოიყენეთ აუქციონის ადმინ-პანელი")
+        raise ApiError("MOCK_ONLY", "ეს ღილაკი მხოლოდ სატესტო აუქციონზე მუშაობს; რეალურზე გამოიყენეთ აუქციონის ადმინისტრატორის პანელი")
     return rt.auction
 
 

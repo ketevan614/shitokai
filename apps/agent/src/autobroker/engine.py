@@ -183,7 +183,7 @@ class Engine:
         self.emit("state")
         # Flow D: an invoice whose card payment was declined is paid under the new mandate.
         for row in [o for o in self.orders.values() if o.status == "awaiting_payment" and o.paymentStatus == "failed"]:
-            self.say(f"ახალი მანდატი მზადაა. ვცდი შეკვეთის {row.orderId} გადახდას {rail}-ით.")
+            self.say(f"ახალი მანდატი მზადაა. ვცდილობ, შეკვეთა {row.orderId} {rail}-ით გადავიხადო.")
             await self.settle(row.orderId)
         return m
 
@@ -192,7 +192,7 @@ class Engine:
         if self.mandate_address and revoke:
             sig = revoke(self.mandate_address)
             self.log("user", "mandate.revoked", {"mandate": self.mandate_address}, sig)
-            self.say("მანდატი გაუქმებულია. აგენტს ახალი ფსონის დადება აღარ შეუძლია.")
+            self.say("მანდატი გაუქმებულია. ახალ ფსონს ვეღარ დავდებ.")
 
     # ------------------------------------------------------------------ assess and rank
     async def assess(self, lot_id: str, refresh: bool = False) -> LotAssessment:
@@ -266,7 +266,7 @@ class Engine:
         """Policy check and on-chain authorization for a bid of `bid_usd`. Places nothing."""
         if not self.mandate_address:
             return {"verdict": "deny", "reasons": ["NO_MANDATE"],
-                    "explanationKa": "ჯერ მანდატი უნდა შექმნათ: აგენტი მის გარეშე ფსონს ვერ დებს."}
+                    "explanationKa": "ჯერ მანდატი უნდა შექმნათ: მის გარეშე ფსონს ვერ დავდებ."}
         self._bind()
         a = await self.assess(lot_id)
         quote = await self.auction.quote_fees(bid_usd)
@@ -431,7 +431,7 @@ class Engine:
         elif action.kind == "walk_away":
             await self.stop_bidding(t.lotId, action.reason)
             self.say(f"{t.title} ({t.lotId}): ფასი {fmt_usd(t.currentBidUsd)}-ს მიაღწია, ჩემი ზღვარი {fmt_usd(t.maxBidUsd)} იყო. "
-                     f"ამ ლოტს ვტოვებ, რომ მოგება არ დაიკარგოს.")
+                     f"ამ ლოტზე უარს ვამბობ, რომ მოგება არ დაიკარგოს.")
             await self._refill()
 
     async def _watch(self) -> None:
@@ -450,7 +450,7 @@ class Engine:
         await self.start_bidding()
         for lot_id in {i for i, t in self.tracked.items() if t.status in ACTIVE} - before:
             t = self.tracked[lot_id]
-            self.say(f"ვიპოვე შესაფერისი ლოტი: {t.title} ({lot_id}). ვიწყებ ფსონებს {fmt_usd(t.maxBidUsd)}-მდე.")
+            self.say(f"ვიპოვე შესაფერისი ლოტი: {t.title} ({lot_id}). ვიწყებ ფსონების დადებას {fmt_usd(t.maxBidUsd)}-მდე.")
 
     async def _refill(self) -> None:
         if self.auto and self.pending is None and self.mandate_address:
@@ -479,7 +479,7 @@ class Engine:
             t.status, t.authorizedUsd = "lost", 0
             t.lastReason = data.get("reason", "OUTBID")
             self.emit("lost", {"lotId": lot_id})
-            self.say(f"{t.title} ({lot_id}) სხვამ მოიგო {fmt_usd(data.get('finalPriceUsd', 0))}-ად. რეზერვი მანდატზე გათავისუფლდა.")
+            self.say(f"{t.title} ({lot_id}) სხვამ მოიგო {fmt_usd(data.get('finalPriceUsd', 0))}-ად. მანდატზე დარეზერვებული თანხა გათავისუფლდა.")
             await self._refill()
         elif event.type in ("payment.succeeded", "payment.failed", "refund.completed", "delivery.updated"):
             await self._order_event(event)
@@ -534,7 +534,7 @@ class Engine:
         root = self.chain.set_audit_root(self.mandate_address, self.audit.head_hash())
         self.log("chain", "set_audit_root", {"root": self.audit.head_hash()}, root)
         t = self.tracked.get(o.lotId)
-        self.say(f"მოვიგე {t.title if t else o.lotId}! ჩაქუჩის ფასი {fmt_usd(inv.hammerUsd)}, ინვოისი საკომისიოებით {fmt_usd(inv.totalUsd)}. "
+        self.say(f"მოვიგე {t.title if t else o.lotId}! საბოლოო (ჩაქუჩის) ფასი {fmt_usd(inv.hammerUsd)}, ინვოისი საკომისიოების ჩათვლით {fmt_usd(inv.totalUsd)}. "
                  f"გადახდა გაგზავნილია, ტრანზაქცია: {sig}")
         plan = self.repair_plan(o.lotId)
         if plan and plan["steps"]:
@@ -587,8 +587,8 @@ class Engine:
         m = self.mandate()
         if m is None or m.revoked or m.lotsWon >= m.maxLots:
             return {"paid": False, "reason": "NEEDS_NEW_MANDATE",
-                    "explanationKa": "ამ მანდატით ხელახლა გადახდა ვერ მოხერხდება. შექმენით ახალი მანდატი (მაგალითად Solana), "
-                                     "და გადახდას ავტომატურად გავიმეორებ, სანამ ინვოისის ვადა არ გასულა."}
+                    "explanationKa": "ამ მანდატით ხელახლა გადახდა ვერ მოხერხდება. შექმენით ახალი მანდატი (მაგალითად, Solana-ზე) "
+                                     "და გადახდას ავტომატურად გავიმეორებ, სანამ ინვოისის ვადა გავა."}
         return await self.settle(order_id)
 
     async def open_dispute(self, order_id: str, reason: str, note: str) -> dict:
@@ -618,12 +618,12 @@ class Engine:
         elif event.type == "payment.succeeded":
             self.say(f"გადახდა დადასტურდა (შეკვეთა {order_id}).")
         elif event.type == "refund.completed":
-            self.say(f"თანხა დაბრუნებულია: {fmt_usd(event.data.get('amountUsd', 0))} (შეკვეთა {order_id}). მანდატის დახარჯული თანხა შემცირდა.")
+            self.say(f"თანხა დაბრუნებულია: {fmt_usd(event.data.get('amountUsd', 0))} (შეკვეთა {order_id}). მანდატზე დახარჯული თანხა შემცირდა.")
         elif event.type == "delivery.updated":
             new_damage = (event.data.get("conditionReport") or {}).get("newDamage") or []
             if new_damage and row.status == "paid":
                 await self.request_refund(order_id, "WORSE_THAN_DESCRIBED",
-                                          f"მიწოდებისას აღმოჩნდა აღუწერელი დაზიანება: {', '.join(new_damage)}",
+                                          f"მიწოდებისას აღმოჩნდა დაზიანება, რომელიც აღწერაში არ იყო მითითებული: {', '.join(new_damage)}",
                                           photos=event.data.get("photos") or [])
 
     async def request_refund(self, order_id: str, reason: str, note: str, photos: list[str] | None = None) -> dict:
@@ -641,7 +641,7 @@ class Engine:
             self.log("auction", "refund.rejected", {"orderId": order_id, "error": e.code})
             return {"ok": False, "error": e.code}
         self.log("agent", "refund.requested", {"orderId": order_id, "refundId": refund.refundId, "reason": reason})
-        self.say(f"შეკვეთა {order_id}: მანქანა აღწერილზე უარესი მოვიდა. თანხის დაბრუნება მოვითხოვე მტკიცებულებებით (სტატუსი: {refund.status}).")
+        self.say(f"შეკვეთა {order_id}: ავტომობილი აღწერილზე უარეს მდგომარეობაში ჩამოვიდა. მტკიცებულებები წარვადგინე და თანხის დაბრუნება მოვითხოვე (სტატუსი: {refund.status}).")
         return {"ok": True, "refundId": refund.refundId, "status": refund.status}
 
     # ------------------------------------------------------------------ human in the loop
