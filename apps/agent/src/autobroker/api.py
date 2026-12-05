@@ -24,6 +24,7 @@ from .audit import AuditLog
 from .chain import get_chain
 from .config import DATA_DIR, settings
 from .engine import Engine
+from .chain import ChainError
 from .kb import get_kb
 from .llm import get_llm
 from .models import Personality
@@ -133,6 +134,18 @@ async def _api_error(_: Request, e: ApiError):
 @app.exception_handler(AuctionError)
 async def _auction_error(_: Request, e: AuctionError):
     return JSONResponse({"error": {"code": e.code, "message": e.message or e.code}}, status_code=400)
+
+
+CHAIN_MESSAGES_KA = {
+    "InsufficientFunds": "სადემონსტრაციო საფულეში საკმარისი სატესტო USDC არ არის ამ ლიმიტისთვის. შეამცირეთ საერთო ლიმიტი ან აირჩიეთ ბარათის არხი.",
+    "RpcUnavailable": "Solana-ს devnet ქსელი არ პასუხობს. სცადეთ ხელახლა რამდენიმე წამში.",
+}
+
+
+@app.exception_handler(ChainError)
+async def _chain_error(_: Request, e: ChainError):
+    return JSONResponse({"error": {"code": e.code, "message": f"{CHAIN_MESSAGES_KA.get(e.code, 'ბლოკჩეინმა მოთხოვნა უარყო')} ({e})"}},
+                        status_code=400)
 
 
 @app.exception_handler(PersonalityError)

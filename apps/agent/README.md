@@ -28,7 +28,7 @@ pnpm dev                                            # UI on http://localhost:300
 | `KB_MODE` | `auto` (Postgres if it answers and has data, else the mock seed), `pg`, `mock` |
 | `KB_EMBED` | `1` turns on the vector arm of the search (`uv sync --extra embed` first; model `mxbai-embed-large-v1`, about 1.3 GB in `apps/agent/.models`). Off: spelling match and filters only |
 | `AUCTION_MODE` | `mock` (in-process auction with rival bidders) or `mcp` (Akaki's server) |
-| `CHAIN_MODE` | `mock` (in-process copy of the mandate program's rules) or `devnet` |
+| `CHAIN_MODE` | `mock` (in-process copy of the mandate program's rules) or `devnet` (needs `keys/agent-keypair.json` and `keys/user-keypair.json` from Akaki, `TEST_USDC_MINT`, optional `MERCHANT_PUBKEY`) |
 | `DEMO_DISABLE_FIREWALL` | `1` switches off layers 1 and 2 to show the on-chain mandate stopping a hijacked agent |
 
 A chat turn on the chat model costs about $0.05; the photo and screening calls are fractions of a cent.
@@ -42,7 +42,7 @@ A chat turn on the chat model costs about $0.05; the photo and screening calls a
 | Knowledge base data | **live** when `DATABASE_URL` points at the team's hosted Postgres (Supabase): resale listings (myauto.ge), part prices (myparts.ge), repair labour (three 2019 public procurement contracts, inflated to 2026 and raised 30% to retail level), customs rules, US-to-Poti shipping rates and the Copart buyer-fee table. Only active listings are read. No table falls back to the seed any more. Free-text search reads `kb_doc`: 1,170 English summary documents (part prices, market prices, labour, customs rules, shipping routes, fee table) built by `kb/index.py`. The agent refreshes it in the background at every start, writing and embedding only documents whose text changed (seconds after a daily scrape, about 10 minutes for a first build); `scripts/build_kb_docs.py` does the same by hand |
 | Customs rules | from the database: excise 1.50 / 4.50 GEL per cm3 (age 0-6 / 7+), hybrid -60% up to 6 years, electric 0, import duty 0.05 GEL per cm3 + 5% per year, flat fee 150 GEL. Excise matches the law text (matsne.gov.ge, document 6826443); import duty and the fee come from secondary sources |
 | Auction | **mock** (`auction/mock.py`) following `apps/auction/API.md`. The signed MCP client (`auction/mcp_client.py`) is written and has never connected to the real server; the API process does not start in `mcp` mode yet |
-| Solana | **mock** (`chain.py::MockChain`, same checks and error names as `program/`). The real program exists on devnet; `SolanaChain` is still a placeholder (needs a Python client and the team's `keys/`) |
+| Solana | **real on devnet** with `CHAIN_MODE=devnet` (`chain_solana.py`): the agent key signs `authorize_bid`, `release_bid`, `settle_lot` and `set_audit_root` on the Mandate Vault program; the demo user key signs `create_mandate`, `revoke`, `withdraw` and co-signatures, standing in for a wallet the UI does not have. Checked on devnet: over-limit bid rejected with `OverPerLot`, lowered bid `NotARaise`, bid after revoke `Revoked`, and a full engine run (bid, win, settle, audit root). `CHAIN_MODE=mock` uses `chain.py::MockChain`, an in-process copy of the same checks |
 | TBC card rail | mock, through the mock auction |
 
 Every cost line carries the ids of the knowledge-base records behind it. Lines served from the mock seed are marked `MOCK_DATA` and cap the confidence of the estimate.
@@ -140,7 +140,10 @@ uv run pytest tests/test_assess.py tests/test_kb.py tests/test_auction.py tests/
 - All knowledge-base tables are live data. Labour prices are 2019 government procurement prices inflated at 7% a year and raised 30% as a retail estimate; they are not quotes from body shops. With `KB_MODE=mock` everything is the hand-made seed.
 - An SUV shipped from a city with no SUV rate uses the sedan rate plus the largest SUV premium in the table, flagged on the cost line.
 - The mock auction's starting bids and rival limits are invented; with the live database it charges the database's fee table, so invoice and estimate agree.
-- Real auction and Solana paths are written against the contracts but untested end to end.
+- The real auction server path is written against the contract but has never connected (no server yet). With `CHAIN_MODE=devnet` the auction is still the mock; it accepts a payment when the program's BidAuth account shows the lot settled.
+- On devnet a Solana-rail mandate moves its whole limit in test USDC from the demo wallet into the vault, so the limit cannot exceed the wallet's balance (about 10,000 now); the card rail moves no tokens. Revoking returns what was not spent.
+- On devnet the declined-card refund cannot be undone on chain from our side: `record_refund` is signed by the merchant key, which the agent does not hold.
+- Each on-chain call takes 1-5 seconds on the public devnet RPC.
 - The mock auction is one shared instance: two browser sessions bid in the same auction.
 - Photo assessment has run live on one pair of photos only (LOT-0001 carries two public-domain, CC0, rear-end
   collision photos from Wikimedia Commons as stand-ins; they are not photos of that car). The other mock lots have

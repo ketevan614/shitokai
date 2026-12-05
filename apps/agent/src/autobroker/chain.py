@@ -7,8 +7,8 @@ WHAT IS REAL AND WHAT IS MOCK
   same rules in the same way (per-lot limit, total cap, expiry, revocation, lot count), so the
   demo can show a hijacked agent being stopped, but nothing it does touches Solana. Its
   "signatures" start with `MOCK` and are not devnet transaction signatures.
-- PLACEHOLDER: `SolanaChain`. Every method raises NotImplementedError until the Anchor IDL
-  and program id are available.
+- REAL client: `chain_solana.SolanaChain` (CHAIN_MODE=devnet), which sends signed
+  transactions to that program.
 - Not mocked: the signer check. The real program rejects a caller that is not the mandate's
   agent key (`WrongAgent`). MockChain has no signers, so it never raises `WrongAgent`.
 
@@ -29,6 +29,7 @@ from .models import MandateView
 ERROR_CODES = (
     "OverPerLot", "OverTotalCap", "Expired", "Revoked", "WrongAgent", "TooManyLots",
     "OverAuthorized", "ZeroAmount", "NotARaise", "BidNotActive", "RefundTooLarge", "NotFound",
+    "Unauthorized", "ChainRejected", "RpcUnavailable", "InsufficientFunds",
 )  # names as in program/programs/mandate-vault/src/errors.rs; NotFound is the mock's own
 
 
@@ -219,39 +220,19 @@ class MockChain:
         return "mock_" + secrets.token_hex(20)
 
 
-_NEEDS_IDL = "needs the Anchor IDL and program id from Akaki"
-
-
-class SolanaChain:
-    """PLACEHOLDER for the real devnet client. Nothing here works yet, on purpose."""
-
-    def get_mandate(self, address: str) -> MandateView:
-        raise NotImplementedError(_NEEDS_IDL)
-
-    def bid_auth(self, mandate: str, lot_id: str) -> BidAuth | None:
-        raise NotImplementedError(_NEEDS_IDL)
-
-    def authorize_bid(self, mandate: str, lot_id: str, amount_units: int, *, cosigned: bool = False) -> str:
-        raise NotImplementedError(_NEEDS_IDL)
-
-    def release_bid(self, mandate: str, lot_id: str) -> str:
-        raise NotImplementedError(_NEEDS_IDL)
-
-    def settle_lot(self, mandate: str, lot_id: str, final_amount_units: int, payment_ref: str = "") -> str:
-        raise NotImplementedError(_NEEDS_IDL)
-
-    def set_audit_root(self, mandate: str, root_hex: str) -> str:
-        raise NotImplementedError(_NEEDS_IDL)
-
-
 _chain: ChainClient | None = None
 _chain_lock = threading.Lock()
 
 
 def get_chain() -> ChainClient:
-    """One shared client per process: MockChain when CHAIN_MODE=mock, SolanaChain otherwise."""
+    """One shared client per process: MockChain when CHAIN_MODE=mock, the devnet client otherwise."""
     global _chain
     with _chain_lock:
         if _chain is None:
-            _chain = MockChain() if settings().chain_mode == "mock" else SolanaChain()
+            if settings().chain_mode == "mock":
+                _chain = MockChain()
+            else:  # devnet: the real Mandate Vault program
+                from .chain_solana import SolanaChain
+
+                _chain = SolanaChain(ChainError, BidAuth)
         return _chain

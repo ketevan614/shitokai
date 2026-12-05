@@ -605,7 +605,12 @@ class MockAuction:
         reg = self._registrations.get(mandate)
         if reg is None:
             raise AuctionError("MANDATE_NOT_REGISTERED", "call register_mandate first", 409)
-        if not tx_sig.startswith("mock_"):  # MOCK rule: any signature starting with mock_ is valid
+        if getattr(self._chain, "rpc_url", None):
+            # Real chain behind the mock auction: accept a payment only when the program's own
+            # BidAuth account says this lot was settled. (The real server reads the LotSettled event.)
+            if getattr(self._chain.bid_auth(mandate, order.lotId), "status", None) != "settled":
+                raise AuctionError("PAYMENT_TX_INVALID", "the lot is not settled on chain", 422, {"reason": "TX_FAILED"})
+        elif not tx_sig.startswith("mock_"):  # MOCK rule: any signature starting with mock_ is valid
             raise AuctionError("PAYMENT_TX_INVALID", "the mock accepts only txSig starting with mock_",
                                422, {"reason": "TX_FAILED"})
         if self._used_tx.get(tx_sig, order_id) != order_id:
