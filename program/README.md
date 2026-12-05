@@ -5,7 +5,20 @@ key. It can only reserve money for a lot inside the mandate and pay the mandate'
 lot it reserved. Spec: `PROJECT_BRIEF.md` §8.1. How the auction uses it: `apps/auction/API.md`.
 
 - Program id: `HxQ8h4dENXL4RrkFE3TnUCJLyVSnxqwZ4Hy4BTrFHPPC` (devnet)
-- Anchor 1.1.2, Rust 1.89.0, Solana CLI 3.x. Devnet and test tokens only.
+- Test-USDC mint: `3fycx4nVqsmiLnc3yfMS6i8F1TBT9ozESYuY3R3qPds7` (devnet, 6 decimals)
+- Anchor 1.2.2, Agave CLI 4.4.2, SBPF v3. Devnet and test tokens only.
+
+## Toolchain (why these versions)
+
+Devnet only accepts new programs and upgrades built as SBPF v3 (SIMD-0500). Older bytecode fails
+at deploy with `Detected sbpf_version required by the executable which are not enabled`.
+
+- Agave CLI 4.4.2: `sh -c "$(curl -sSfL https://release.anza.xyz/v4.4.2/install)"`
+- Anchor 1.2.2: `avm install 1.2.2 && avm use 1.2.2`. It builds with platform-tools v1.57 (Rust
+  1.95) and SBPF v3. Anchor 1.1.x hardcodes platform-tools v1.52 and builds v0, which devnet
+  rejects. On Ubuntu 22.04 the Anchor 1.2.2 binary prints a `GLIBC_2.39` warning; it still works.
+- Host Rust 1.100.1 (`rust-toolchain.toml`), for the IDL build and the tests: LiteSVM 0.18
+  (LiteSVM 0.10 cannot load SBPF v3 programs) needs Agave 4.3 crates, which need a recent Rust.
 
 ## Layout
 
@@ -38,13 +51,26 @@ GitHub for 5 SOL). Fund one key, `keys/funder-keypair.json`; everything else is 
 ```bash
 pnpm --filter @autobroker/program setup:devnet    # repo root: creates keys, prints the funder address if it has no SOL
 # fund the funder address at https://faucet.solana.com, then from program/:
-anchor deploy --provider.cluster devnet --provider.wallet ../keys/funder-keypair.json   # ~1.7 SOL while deploying, ~0.82 stays as rent
+anchor deploy --provider.cluster devnet --provider.wallet ../keys/funder-keypair.json   # ~1.5 SOL while deploying, ~0.71 stays as rent
 pnpm --filter @autobroker/program setup:devnet    # again: SOL to user/agent/merchant, test-USDC mint, 50,000 to user
 pnpm --filter @autobroker/program flow:devnet     # one real run; prints Explorer links
 ```
 
 The funder is the program's upgrade authority. Share `keys/` with teammates only directly, never
 through git.
+
+### Verified run on devnet (2026-12-05, `flow:devnet`)
+
+Program: [HxQ8h4…FHPPC](https://explorer.solana.com/address/HxQ8h4dENXL4RrkFE3TnUCJLyVSnxqwZ4Hy4BTrFHPPC?cluster=devnet).
+Mandate: [7cUz2f…sBkV](https://explorer.solana.com/address/7cUz2ftB15PznB38PqY1F38McVxUyZDTkEvJ9SvasBkV?cluster=devnet).
+
+| Step | Signer | Result | Transaction |
+|---|---|---|---|
+| `create_mandate`: cap 10,000, per lot 8,000, 2 lots | user | ok, 10,000 test USDC into the vault | [3FSarr…](https://explorer.solana.com/tx/3FSarrP2Emvc9Q1HrMQP5szJuukg4aut3y4wnmF3hMCamW2XqtRwboQorkEnEEUoh2J78cgBKqzSudFnUkfyDsf1?cluster=devnet) |
+| `authorize_bid`: lot A up to 6,063 | agent | ok | [5PBjfj…](https://explorer.solana.com/tx/5PBjfjsFumZC7VbrzfzYTdAbAtK4Z99tfZsrGABzE8zoK3W1TdbgcwdXDzyPbGNd7qU7QHCYiJKswa18f6s6Mcmr?cluster=devnet) |
+| `authorize_bid`: lot B up to 9,000 | agent | **rejected on chain: `OverPerLot` (6000)** | [BoDgKz…](https://explorer.solana.com/tx/BoDgKz7u5VfbhxMTFZo5tRknSbHb96gn5hfjZ3GFhG1TBNSWt6pkHUSQy8e1iWfGbMyKeprCLCSWRV6XWbaKV4F?cluster=devnet) |
+| `settle_lot`: lot A for 6,000, vault → merchant | agent | ok, `LotSettled` matches the order | [Kaqrir…](https://explorer.solana.com/tx/KaqrirR2AACJtyXPmGTjjDzBBWSMQeEudvnnbGnSfgrfM5VqyLxAqdfxazZSz1j4cmGWueha7oAxgyLczuDwfFT?cluster=devnet) |
+| `set_audit_root` | agent | ok | [29hNQj…](https://explorer.solana.com/tx/29hNQjm1cszZJQ8nCnaFd2kMu4tr238oxdFFyNfMa3PWiDyLnYv2UPDbCfzXnmaF5ifsUCnrsTUtksFvciY7MBP5?cluster=devnet) |
 
 Keys live in the repo's `keys/` folder, which is gitignored. The program keypair is
 `program/target/deploy/mandate_vault-keypair.json`, with a backup at
