@@ -4,8 +4,8 @@
 **Status:** REST, MCP, webhooks and the card rail (TBC mock) are live:
 `pnpm --filter @autobroker/auction start` (devnet) or with `AUCTION_CHAIN_MODE=mock` (section 9).
 Webhooks are sent when `AUCTION_WEBHOOK_SECRET` is set. The card rail uses the TBC **mock**
-(`TBC_MODE=mock`); TBC's real sandbox is not connected. Not built yet: refunds and disputes
-(`request_refund`, `open_dispute`) and the delivery admin endpoints.
+(`TBC_MODE=mock`); TBC's real sandbox is not connected. Delivery is moved by the admin
+endpoints (section 9). Not built yet: refunds and disputes (`request_refund`, `open_dispute`).
 Where this file and PROJECT_BRIEF §6.6 differ, this file wins. Section 0 lists the differences.
 
 ---
@@ -764,11 +764,20 @@ run with the real agent key. The differences:
 |---|---|---|
 | POST | `/api/admin/reset` | reseeds lots and timers; clears bids, orders and registrations |
 | POST | `/api/admin/lots/:lotId/end-in` `{seconds}` | moves a lot's end time |
-| POST | `/api/admin/orders/:orderId/advance` | next delivery stage |
-| POST | `/api/admin/orders/:orderId/damage` `{newDamage[], photos?}` | "arrived worse than described" |
+| POST | `/api/admin/orders/:orderId/advance` `{photos?}` | next delivery stage: `at_yard` → `shipped` → `in_poti` → `delivered` |
+| POST | `/api/admin/orders/:orderId/damage` `{newDamage[], photos?}` | "arrived worse than described": the order goes to `delivered` with a `conditionReport` |
 | POST | `/api/admin/tbc/decline-next` `{kind?: "hold" \| "capture" \| "any"}` | the next TBC hold approval or capture is declined (mock TBC, one shot; default `any`) |
 | POST | `/api/admin/refunds/:refundId/approve` and `/reject` | decides a refund under review |
 | GET | `/api/admin/events?limit=` | the last events sent to agents, newest first (for testing) |
+
+**Delivery** (admin only; no timer moves it). Both endpoints need a paid order (`ORDER_NOT_PAID`
+otherwise), answer with the `Order`, and send `delivery.updated` to the paying mandate.
+- `advance` adds the next stage. After `delivered`: `VALIDATION_FAILED`.
+- `damage` adds a `delivered` event with `conditionReport: { newDamage }`, from any stage. Each
+  code must be one of `DAMAGE_CODES` and not already in the listing (`damagePrimary`,
+  `damageSecondary`). One condition report per order.
+- `photos`: at most 10 http(s) URLs, stored on the event as given (default none). For the
+  vision step of flow G, pass photos that show the new damage.
 
 `GET /healthz` (not signed) returns the chain mode, the merchant key and the mint.
 

@@ -23,7 +23,8 @@ pnpm --filter @autobroker/auction test           # service rules + signed HTTP c
   sandbox page this server serves), or set `TBC_MOCK_AUTO_APPROVE=1`. Mock mode's fixture has a
   card-rail mandate, `2FzVfS…17xB`.
 - Set `AUCTION_ADMIN_TOKEN` to use `/api/admin/*`: `reset`, `lots/:lotId/end-in`, `events`,
-  `webhooks`, `tbc/decline-next`.
+  `webhooks`, `tbc/decline-next`, and delivery: `orders/:orderId/advance`,
+  `orders/:orderId/damage` (API.md §9).
 - Set `AUCTION_WEBHOOK_SECRET` to send webhooks (signed, retried up to 6 times; API.md §6).
 
 ## Try it
@@ -48,7 +49,7 @@ Solana-rail mandate.
 
 | File | What |
 |---|---|
-| `src/service.ts` | lots, timers, rival bots, bids, the close, orders, invoices, overdue relisting, card holds and captures |
+| `src/service.ts` | lots, timers, rival bots, bids, the close, orders, invoices, overdue relisting, card holds and captures, delivery |
 | `src/http/auth.ts` | the signing checks of API.md §2, in order |
 | `src/http/app.ts` | REST routes, admin endpoints, the TBC callback and the mock approval page |
 | `src/mcp.ts` | MCP tools: the same service functions, signed the same way |
@@ -73,5 +74,8 @@ Solana-rail mandate.
 
 MCP and webhooks were checked with Luka's real Python client (`McpAuction`, mcp 2.3.0).
 
-Not built yet: refunds, disputes, delivery events, the site UI, and TBC's real sandbox
-(`TBC_MODE=sandbox`).
+- **Delivery** is moved by the admin: `advance` goes through `at_yard`, `shipped`, `in_poti`,
+  `delivered`; `damage` marks the car as arrived worse than described (a `conditionReport`, which
+  starts the refund flow). Each step sends `delivery.updated`.
+
+Not built yet: refunds, disputes, the site UI, and TBC's real sandbox (`TBC_MODE=sandbox`).

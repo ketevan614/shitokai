@@ -104,6 +104,12 @@ export function createApp(opts: AppOptions): express.Express {
   admin.get("/webhooks", (_req, res) => {
     res.json({ enabled: Boolean(opts.webhooks), deliveries: [...(opts.webhooks?.deliveries ?? [])].reverse() });
   });
+  admin.post("/orders/:orderId/advance", (req, res) => {
+    res.json(service.advanceDelivery(req.params.orderId, jsonBody(req)));
+  });
+  admin.post("/orders/:orderId/damage", (req, res) => {
+    res.json(service.reportDamage(req.params.orderId, jsonBody(req)));
+  });
   admin.post("/tbc/decline-next", (req, res) => {
     const rail = service.cardRail;
     if (!(rail instanceof TbcMock)) throw new AuctionError("TBC_UNAVAILABLE", "decline-next needs the mock card rail (TBC_MODE=mock)");

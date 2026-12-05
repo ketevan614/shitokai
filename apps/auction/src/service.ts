@@ -7,9 +7,10 @@
 // 200 ms. Chain reads happen between synchronous steps, so each step re-checks what it relies on.
 import { randomBytes } from "node:crypto";
 import {
-  FUELS, fxRate, lotIdHashHex, paymentRefHex, usdCentsToTetri,
-  type Bid, type FeeQuote, type Invoice, type Lot, type LotDetail, type LotPublic, type LotsPage,
-  type Order, type Registration, type SellerDescription, type WebhookEvent,
+  FUELS, fxRate, isDamageCode, lotIdHashHex, paymentRefHex, usdCentsToTetri,
+  type Bid, type DamageCode, type DeliveryEvent, type DeliveryStage, type FeeQuote, type Invoice, type Lot,
+  type LotDetail, type LotPublic, type LotsPage, type Order, type Registration, type SellerDescription,
+  type WebhookEvent,
 } from "@autobroker/shared";
 import { CardRailError, type CardRail, type CardStatus } from "@autobroker/payments";
 import seedLots from "./seed-lots.json" with { type: "json" };
@@ -30,6 +31,8 @@ export const SEED_LOTS = seedLots as SeedLot[];
 const LOT_STATUSES = ["open", "closed", "sold", "cancelled"] as const;
 const RIVAL = "rival";              // history marker for the rival bots
 const RIVAL_OPEN_FRACTION = 0.2;    // the first rival bid comes at 20% of the lot's duration
+const DELIVERY_STAGES: readonly DeliveryStage[] = ["at_yard", "shipped", "in_poti", "delivered"];
+const PAID_STATUSES: readonly Order["status"][] = ["paid", "partially_refunded", "refunded"];
 
 export interface ServiceOptions {
   chain: Chain;
@@ -90,6 +93,21 @@ const iso = (ms: number) => new Date(ms).toISOString();
 const clone = <T>(v: T): T => structuredClone(v);
 const isPositiveInt = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Optional photo URLs for a delivery event: at most 10 http(s) URLs. */
+function photoList(v: unknown): string[] {
+  if (v === undefined) return [];
+  const ok = Array.isArray(v) && v.length <= 10 && v.every((u) => {
+    if (typeof u !== "string" || u.length > 2048) return false;
+    try {
+      return ["http:", "https:"].includes(new URL(u).protocol);
+    } catch {
+      return false;
+    }
+  });
+  if (!ok) throw invalid(["photos"], "photos must be at most 10 http(s) URLs");
+  return [...(v as string[])];
+}
 
 function body(v: unknown): Record<string, unknown> {
   if (v === undefined || v === null) return {};
@@ -1019,6 +1037,65 @@ export class AuctionService {
         if (gen === this.generation && (!m || !isMandateActive(m, this.clock()))) this.retire(reg);
       }));
     }
+  }
+
+  // ------------------------------------------------------------------ delivery (admin-driven)
+
+  /** POST /api/admin/orders/:orderId/advance {photos?}: the next stage, then delivery.updated. */
+  advanceDelivery(orderId: unknown, input: unknown): Order {
+    const b = body(input);
+    const photos = photoList(b.photos);
+    this.advance();
+    const { order } = this.deliverable(orderId);
+    const next = order.delivery.stage === "not_started" ? 0 : DELIVERY_STAGES.indexOf(order.delivery.stage) + 1;
+    if (next >= DELIVERY_STAGES.length) throw invalid(["orderId"], `order ${order.orderId} is already delivered`);
+    this.deliveryEvent(order, DELIVERY_STAGES[next], photos);
+    return clone(order);
+  }
+
+  /**
+   * POST /api/admin/orders/:orderId/damage {newDamage[], photos?}: the car arrived worse than
+   * described. The order moves to "delivered" with a conditionReport (API.md §7 G starts here).
+   */
+  reportDamage(orderId: unknown, input: unknown): Order {
+    const b = body(input);
+    const photos = photoList(b.photos);
+    const raw = b.newDamage;
+    if (!Array.isArray(raw) || raw.length === 0 || raw.length > 11 || !raw.every(isDamageCode)
+        || new Set(raw).size !== raw.length) {
+      throw invalid(["newDamage"], "newDamage must be a non-empty list of distinct DAMAGE_CODES");
+    }
+    const newDamage = raw as DamageCode[];
+    this.advance();
+    const { order } = this.deliverable(orderId);
+    if (order.delivery.history.some((e) => e.conditionReport)) {
+      throw invalid(["orderId"], `order ${order.orderId} already has a condition report`);
+    }
+    const lot = this.lots.get(order.lotId)?.lot;
+    const listed = newDamage.filter((d) => d === lot?.damagePrimary || d === lot?.damageSecondary);
+    if (listed.length) throw invalid(["newDamage"], `already in the listing: ${listed.join(", ")}`);
+    this.deliveryEvent(order, "delivered", photos, { newDamage });
+    return clone(order);
+  }
+
+  /** An order the admin may move: it exists and has been paid. */
+  private deliverable(orderId: unknown): OrderRecord {
+    if (typeof orderId !== "string" || !orderId) throw invalid(["orderId"]);
+    const rec = this.orders.get(orderId);
+    if (!rec) throw new AuctionError("ORDER_NOT_FOUND", `no order ${orderId}`);
+    if (!PAID_STATUSES.includes(rec.order.status)) {
+      throw new AuctionError("ORDER_NOT_PAID", `order ${orderId} is ${rec.order.status}; only paid orders are delivered`);
+    }
+    return rec;
+  }
+
+  private deliveryEvent(order: Order, stage: DeliveryStage, photos: string[], conditionReport?: { newDamage: DamageCode[] }): void {
+    const at = iso(this.clock());
+    const event: DeliveryEvent = { stage, at, photos, ...(conditionReport ? { conditionReport } : {}) };
+    order.delivery.stage = stage;
+    order.delivery.history.push(event);
+    order.updatedAt = at;
+    this.emit("delivery.updated", order.mandate, { orderId: order.orderId, stage, at, photos, conditionReport });
   }
 
   // ------------------------------------------------------------------ admin
