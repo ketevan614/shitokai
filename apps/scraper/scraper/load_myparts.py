@@ -161,7 +161,8 @@ def main() -> None:
                               source_id, observed_at, untrusted, external_id)
                            values (%s, %s, %s, %s, %s, %s, %s, %s, current_date, true, %s)
                            on conflict (source_id, external_id) where external_id is not null
-                           do update set price_tetri = excluded.price_tetri, observed_at = excluded.observed_at""",
+                           do update set price_tetri = excluded.price_tetri, observed_at = excluded.observed_at,
+                                 is_active = true""",
                         (model_ids[target.model], year_from, year_to, code, condition,
                          math.floor(gel * 100 + 0.5), title, src, f"{r['id']}:{code}"),
                     )
@@ -175,11 +176,17 @@ def main() -> None:
             (src, list(ad_ids), kept_ids),
         )
 
+        # Rows this source hasn't seen for 3 days: the listing is gone, don't price against it.
+        retired = conn.execute(
+            "update part_price set is_active = false where source_id = %s and observed_at < current_date - interval '3 days' and is_active returning 1",
+            (src,),
+        ).rowcount
+
         conn.execute(
             "update scrape_run set finished_at = now(), rows_fetched = %s, rows_saved = %s where id = %s",
             (len(rows), saved, run_id),
         )
-    print(f"ads {len(rows)}, rows saved {saved}, skipped {dict(skipped)}")
+    print(f"ads {len(rows)}, rows saved {saved}, retired {retired}, skipped {dict(skipped)}")
 
 
 if __name__ == "__main__":

@@ -109,3 +109,11 @@ create table if not exists scrape_run (     -- heartbeat / log of every scraper 
   rows_fetched int, rows_saved int,
   error text
 );
+
+-- Mark listings that have disappeared from the source site, so resale estimates
+-- stop resting on sold or removed cars. The daily load flips rows whose observed_at
+-- is older than 3 days back to false; a listing that reappears is set to true again.
+alter table resale_listing add column if not exists is_active boolean not null default true;
+alter table part_price     add column if not exists is_active boolean not null default true;
+create index if not exists resale_listing_active_idx on resale_listing (model_id) where is_active;
+create index if not exists part_price_active_idx     on part_price (model_id) where is_active;

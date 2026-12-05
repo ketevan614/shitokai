@@ -85,7 +85,8 @@ def main() -> None:
                        values (%s, %s, %s, %s, %s, %s, %s, current_date, %s, %s)
                        on conflict (source_id, external_id) where external_id is not null
                        do update set price_tetri = excluded.price_tetri, odometer_km = excluded.odometer_km,
-                                     customs_cleared = excluded.customs_cleared, observed_at = excluded.observed_at""",
+                                     customs_cleared = excluded.customs_cleared, observed_at = excluded.observed_at,
+                                 is_active = true""",
                     (
                         mid,
                         year,
@@ -100,11 +101,17 @@ def main() -> None:
                 )
                 saved += 1
 
+        # Rows this source hasn't seen for 3 days: the listing is gone, don't price against it.
+        retired = conn.execute(
+            "update resale_listing set is_active = false where source_id = %s and observed_at < current_date - interval '3 days' and is_active returning 1",
+            (src,),
+        ).rowcount
+
         conn.execute(
             "update scrape_run set finished_at = now(), rows_fetched = %s, rows_saved = %s where id = %s",
             (len(rows), saved, run_id),
         )
-    print(f"fetched {len(rows)}, saved {saved}, skipped {dict(skipped)}, usd_gel {usd_gel}")
+    print(f"fetched {len(rows)}, saved {saved}, retired {retired}, skipped {dict(skipped)}, usd_gel {usd_gel}")
 
 
 if __name__ == "__main__":
