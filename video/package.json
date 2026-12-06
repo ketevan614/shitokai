@@ -1,0 +1,11 @@
+{
+  "name": "autobroker-video",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "render": "node render.mjs",
+    "build": "node render.mjs && node assemble.mjs",
+    "sync": "node sync-voice.mjs"
+  },
+  "dependencies": { "puppeteer-core": "^23.11.1" }
+}
