@@ -14,7 +14,7 @@ const stillsAt = process.argv.includes("--stills") ? process.argv[process.argv.i
 
 const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--hide-scrollbars", "--force-color-profile=srgb", "--allow-file-access-from-files"] });
 const page = await browser.newPage();
-await page.setViewport({ width: 1080, height: 1920, deviceScaleFactor: 1 });
+await page.setViewport({ width: 1920, height: 1080, deviceScaleFactor: 1 });
 await page.goto(pathToFileURL(path.join(dir, "index.html")).href + "?render=1");
 await page.evaluate(() => document.fonts.ready);
 const { duration, fps, cues } = await page.evaluate(() => ({ duration: window.DURATION, fps: window.FPS, cues: window.CUES }));

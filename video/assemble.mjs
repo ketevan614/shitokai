@@ -1,7 +1,7 @@
-// Joins the team intro and the rendered explainer into the final 9:16 video.
+// Joins the team intro and the rendered explainer into the final 16:9 video.
 //   node assemble.mjs                    -> out/shitokai_demo.mp4 (intro sound, then silence) + out/cues.json
 //   node assemble.mjs --voice <takesDir> -> same, with the recorded takes mixed in (take_1 = first explainer scene)
-// The landscape intro sits on a blurred copy of itself; a short slide + whoosh hands over to the explainer.
+// Both parts are landscape; a short dip to black + whoosh hands over to the explainer.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -26,12 +26,9 @@ const takes = voiceDir ? starts.map((at, i) => ({ at, file: path.join(voiceDir, 
 const inputs = ["-i", INTRO, "-i", path.join(out, "explainer.mp4"), "-i", WHOOSH, ...takes.flatMap((t) => ["-i", t.file])];
 const ms = (s) => Math.round(s * 1000);
 const filter = [
-  `[0:v]trim=0:${INTRO_END},setpts=PTS-STARTPTS,fps=${meta.fps},split[a][b]`,
-  `[a]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,gblur=sigma=9,scale=1080:1920,eq=brightness=-0.22:saturation=0.8[bg]`,
-  `[b]scale=1080:-2[fg]`,
-  `[bg][fg]overlay=0:(H-h)/2,format=yuv420p,setsar=1,settb=AVTB[iv]`,
+  `[0:v]trim=0:${INTRO_END},setpts=PTS-STARTPTS,fps=${meta.fps},scale=1920:1080,format=yuv420p,setsar=1,settb=AVTB[iv]`,
   `[1:v]fps=${meta.fps},format=yuv420p,setsar=1,settb=AVTB[ev]`,
-  `[iv][ev]xfade=transition=slideup:duration=${XFADE}:offset=${offset}[v]`,
+  `[iv][ev]xfade=transition=fadeblack:duration=${XFADE}:offset=${offset}[v]`,
   `[0:a]atrim=0:${INTRO_END},asetpts=PTS-STARTPTS,afade=t=out:st=${INTRO_END - 0.45}:d=0.45,aresample=48000,apad=whole_dur=${total}[ia]`,
   `[2:a]aresample=48000,volume=0.55,adelay=${ms(offset - 0.15)}:all=1[w]`,
   ...takes.map((t, i) => `[${i + 3}:a]aresample=48000,highpass=f=70,adelay=${ms(t.at)}:all=1[t${i}]`),

@@ -25,30 +25,31 @@
   // ---------------------------------------------------------------- problem
   const PAINS = [["👁", "მუდმივი მონიტორინგი", "ლოტი წამებში იხურება. ეკრანს ვერ მოშორდები: დღეც, ღამეც.", "var(--blue)", "24/7"],
     ["🧠", "ცოდნა", "საკომისიო, ტრანსპორტი, განბაჟება, რემონტი: რეალური ფასის გარეშე კარგ გარიგებას ვერ იცნობ.", "var(--amber)", "$5,200 → ? ₾"],
-    ["♟", "ტაქტიკა", "როდის დადო, რამდენით, როდის გაჩერდე. გამოცდილი ბიდერები ამით იგებენ.", "var(--red)", "sniping · jump · shading"]];
+    ["♟", "ტაქტიკა", "როდის დადო, რამდენით, როდის გაჩერდე. გამოცდილი ბიდერები ამით იგებენ.", "var(--red)", "sniping · jump · shading"],
+    ["🌐", "ენა და სირთულე", "პლატფორმები ინგლისურია და რთული. ბევრისთვის გარკვევაც კი თავის ტკივილია.", "var(--violet)", "EN → ქართულად"]];
   SC.problem = {
     glow: "#7C9CC2",
     html: `${head("პრობლემა", "აუქციონზე კარგი მანქანის<br>მოგება <em>ძნელია</em>")}
       <div class="body">
-        ${PAINS.map(([ic, t, d, col, tag], i) => `<div class="card pain" style="padding:34px 36px;margin-bottom:22px">
+        ${PAINS.map(([ic, t, d, col, tag], i) => `<div class="card pain" style="padding:28px 34px;margin-bottom:18px">
           <div class="row" style="gap:24px;align-items:flex-start">
             <div style="width:92px;height:92px;flex:none;border-radius:24px;display:grid;place-items:center;font-size:46px;background:rgba(255,255,255,.05);border:1.5px solid var(--line)">${ic}</div>
             <div style="flex:1"><div class="row" style="justify-content:space-between"><span style="font-size:46px;font-weight:750">${i + 1}. ${t}</span></div>
               <div class="muted" style="font-size:31px;line-height:1.36;margin-top:10px">${d}</div>
               <div class="mono" style="font-size:25px;margin-top:14px;color:${col}">${tag}</div></div>
           </div></div>`).join("")}
-        <div class="foot" id="p-foot" style="margin-top:26px;font-size:36px;color:var(--text)">ერთი ადამიანი სამივეს ერთად <em style="font-style:normal;color:var(--red)">ვერ გასწვდება</em>.</div>
+        <div class="foot" id="p-foot" style="margin-top:26px;font-size:36px;color:var(--text)">ერთი ადამიანი ამ ყველაფერს ერთად <em style="font-style:normal;color:var(--red)">ვერ გასწვდება</em>.</div>
       </div>`,
     init(root) {
       const pains = all(root, ".pain"), foot = root.querySelector("#p-foot");
       return (u, lt) => {
         headIn(root, lt);
         pains.forEach((c, i) => {
-          rv(c, stag(u, 0.1, 0.22, i, 0.12), 60, 0.04);
-          const on = stag(u, 0.12, 0.22, i, 0.08) * (1 - stag(u, 0.3, 0.22, i, 0.08));
+          rv(c, stag(u, 0.1, 0.19, i, 0.1), 60, 0.04);
+          const on = stag(u, 0.17, 0.19, i, 0.06) * (1 - stag(u, 0.33, 0.19, i, 0.06));
           c.style.borderColor = on > 0 ? `rgba(242,242,243,${0.55 * on})` : "";
         });
-        rv(foot, seg(u, 0.8, 0.9), 24);
+        rv(foot, seg(u, 0.88, 0.95), 24);
       };
     },
   };
@@ -56,7 +57,7 @@
   // ---------------------------------------------------------------- solution: the app, in a phone
   const STEPS = ["ლიმიტი", "სურვილები", "შეფასება", "ტაქტიკა"];
   const ASK = "მინდა Toyota-ს ჰიბრიდი, 34,000 ლარამდე. წყალში ნამყოფი არ მინდა.";
-  const CANDS = [["2022 Toyota Prius", "minor dents · 41k km", "27,291 ₾", "+5,392 ₾"], ["2021 Toyota Camry", "rear end · 58k km", "31,480 ₾", "+6,911 ₾"], ["2021 Toyota Prius", "rear end · 78k km", "25,940 ₾", "+4,308 ₾"]];
+  const CANDS = [["2022 Toyota Prius", "minor dents · 41k km", "27,291 ₾", "+5,392 ₾"], ["2021 Toyota Camry", "rear end · 58k km", "31,480 ₾", "+6,911 ₾"], ["2021 Toyota Prius", "rear end · 78k km", "25,940 ₾", "+4,308 ₾"], ["2020 Toyota Camry", "front end · 66k km", "29,870 ₾", "+3,950 ₾"], ["2021 Toyota Corolla", "side · 49k km", "24,310 ₾", "+3,120 ₾"]];
   SC.demo = {
     glow: "#78B894",
     html: `${head("გადაწყვეტა · დემო", "შენ აყენებ ლიმიტს.<br><em>ShitokAI</em> იგებს მანქანას.", "24/7 აკვირდება · რეალურ ფასს ითვლის · ტაქტიკით ბიდავს")}
@@ -69,11 +70,15 @@
             <div class="bub ai" id="d-ai"><div style="font-weight:650">ვიპოვე 5 კანდიდატი.</div><div style="margin-top:8px">საუკეთესო: <b>2022 Toyota Prius</b></div>
               <div class="kv"><span>სრული ღირებულება</span><b>27,291 ₾</b></div><div class="kv"><span>მოსალოდნელი მოგება</span><b class="green">+5,392 ₾</b></div>
               <div class="kv"><span>გამორიცხული</span><b class="red">flood · 2 ლოტი</b></div></div>
+            <div class="bub me" id="d-me2" style="min-height:0;margin-top:22px">ჰიბრიდი მირჩევნია, მაგრამ აუცილებელი არაა.</div>
+            <div class="bub ai" id="d-ai2">გასაგებია: ჰიბრიდს უპირატესობა აქვს, flood გამორიცხულია.</div>
+            <div class="inp">მისწერე აგენტს…<b>↑</b></div>
           </div>
           <div class="pane" id="d-b">
             <div class="ph-tabs"><span class="on">კანდიდატები 5</span><span>კატალოგი 43</span></div>
             ${CANDS.map(([a, b, c, d], i) => `<div class="cand"><span class="rk">${i + 1}</span><div style="flex:1"><div style="font-weight:650">${a}</div><div class="mono fa">${b}</div></div><div style="text-align:right"><div class="mono">${c}</div><div class="mono green fa2">${d}</div></div></div>`).join("")}
             <div class="why2" id="d-why"><span>P(win) 53%</span><span>რისკი: დაბალი</span><span>max bid $6,375</span></div>
+            <div class="pbar"><span><b>43</b> ლოტი შეფასდა</span><span><b class="red">2</b> გამოირიცხა</span><span><b class="green">5</b> კანდიდატი</span></div>
           </div>
           <div class="pane" id="d-c">
             <div class="mand" id="d-mand"><div class="fa">მაქსიმალური მანდატი · Solana devnet</div><div style="font-size:54px;font-weight:700;margin-top:6px">34,000 ₾</div>
@@ -81,6 +86,7 @@
               <div class="btn" id="d-btn">მანდატის შექმნა</div></div>
             <div class="fa" style="margin:22px 4px 10px">სტრატეგია</div>
             <div class="row" style="gap:12px">${["sniper", "proxy", "aggressive"].map((id, i) => `<div class="strat" data-i="${i}"><div class="av2">${window.BIDDERS[id].svg(86)}</div><div style="font-size:22px;margin-top:8px">${window.BIDDERS[id].name}</div></div>`).join("")}</div>
+            <div id="d-par">${[["ბიდის დრო", "ბოლო 8 წამი"], ["ერთდროულად", "მაქს. 4 ლოტი"], ["ლოტზე ლიმიტი", "არასავალდებულო"]].map(([a, b]) => `<div class="fd"><span>${a}</span><b>${b}</b></div>`).join("")}</div>
           </div>
           <div class="pane" id="d-d">
             <div class="live"><div class="row" style="justify-content:space-between"><div><div class="fa mono">LOT-0003</div><div style="font-size:32px;font-weight:700">2022 Toyota Prius</div></div><div class="mono" id="d-tm" style="font-size:40px;font-weight:600">00:12</div></div>
@@ -96,7 +102,7 @@
       const me = q("#d-me"), ai = q("#d-ai"), cands = all(root, ".cand"), why = q("#d-why"), mand = q("#d-mand"), btn = q("#d-btn"), strats = all(root, ".strat");
       const tm = q("#d-tm"), price = q("#d-price"), pill = q("#d-pill"), feed = q("#d-feed"), won = q("#d-won"), badge = q("#d-badge");
       const B = [0.05, 0.25, 0.5, 0.72, 1.001];
-      const FEED = [[0.78, "კონკურენტი", "$5,250", "amber"], [0.83, "აგენტი · ბოლო წამებში", "$5,300", "green"]];
+      const FEED = [[0.745, "აგენტი · ელოდება ბოლო 8 წამს", "სნაიპერი", ""], [0.78, "კონკურენტი", "$5,250", "amber"], [0.83, "აგენტი · ბოლო წამებში", "$5,300", "green"]];
       return (u, lt) => {
         headIn(root, lt);
         const pin = eo(seg(u, 0.02, 0.12)), bump = (a, b) => Math.sin(seg(u, a, b) * Math.PI);
@@ -117,10 +123,12 @@
         btn.classList.toggle("ok", done > 0.5); mand.classList.toggle("focus", done > 0.5);
         strats.forEach((s, i) => { rv(s, stag(uc, 0.57, 0.02, i, 0.05), 20); s.classList.toggle("focus", i === 0 && uc > 0.67); });
         badge.style.opacity = uc > 0.67 ? 1 : 0.35;
+        all(root, "#d-par .fd").forEach((r, i) => rv(r, stag(uc, 0.66, 0.012, i, 0.03), 16));
         // 1 chat: the request is typed, the answer arrives
-        me.textContent = ASK.slice(0, Math.round(ASK.length * seg(ua, 0.07, 0.17))); me.style.opacity = seg(ua, 0.06, 0.08);
-        rv(ai, seg(ua, 0.19, 0.24), 30, 0.04);
-        all(ai, ".kv").forEach((k, i) => rv(k, stag(ua, 0.22, 0.015, i, 0.04), 10));
+        me.textContent = ASK.slice(0, Math.round(ASK.length * seg(ua, 0.07, 0.13))); me.style.opacity = seg(ua, 0.06, 0.08);
+        rv(q("#d-me2"), seg(ua, 0.195, 0.215), 24); rv(q("#d-ai2"), seg(ua, 0.225, 0.25), 24);
+        rv(ai, seg(ua, 0.14, 0.175), 30, 0.04);
+        all(ai, ".kv").forEach((k, i) => rv(k, stag(ua, 0.16, 0.01, i, 0.03), 10));
         // 2 candidates: ranked list, the best one is opened
         cands.forEach((c, i) => { rv(c, stag(ub, 0.32, 0.02, i, 0.05), 24); const f = i === 0 ? seg(ub, 0.4, 0.44) : 0; c.classList.toggle("focus", f > 0.5); c.style.opacity = eo(stag(ub, 0.32, 0.02, i, 0.05)) * (i === 0 ? 1 : 1 - 0.5 * seg(ub, 0.4, 0.44)); });
         rv(why, seg(ub, 0.42, 0.47), 16);
@@ -436,49 +444,76 @@
     },
   };
 
+  // ---------------------------------------------------------------- camera
+  // The whole video is one phone in the centre of a landscape frame. Per scene: [u, selector, zoom, tap?].
+  // At fraction u of the scene the camera starts moving to that element (null = the whole phone).
+  const FOCUS = {
+    problem: [[0, null, 1], [0.07, ".title", 1.55], [0.17, ".pain:nth-of-type(1)", 1.75], [0.36, ".pain:nth-of-type(2)", 1.75], [0.55, ".pain:nth-of-type(3)", 1.75], [0.72, ".pain:nth-of-type(4)", 1.75], [0.9, "#p-foot", 1.45]],
+    demo: [[0, ".title", 1.45], [0.07, "#d-mand", 1.65], [0.115, "#d-btn", 1.75, 1], [0.17, ".strat", 1.7, 1], [0.26, "#d-me", 1.6], [0.36, "#d-ai", 1.6], [0.43, "#d-ai2", 1.6],
+      [0.52, ".cand", 1.6], [0.6, ".cand", 1.8, 1], [0.68, ".pbar", 1.6], [0.74, ".live", 1.7], [0.82, "#d-feed", 1.7], [0.91, "#d-won", 1.6]],
+    kb: [[0, ".title", 1.5], [0.12, ".pipe:nth-of-type(1)", 1.65], [0.3, ".pipe:nth-of-type(5)", 1.65], [0.46, "#k-tbl", 1.7], [0.78, "#k-chips", 1.6], [0.93, null, 1]],
+    retrieval: [[0, ".title", 1.5], [0.08, "#r-q", 1.6], [0.17, "#r-v", 1.6], [0.36, "#r-f", 1.7], [0.48, "#r-fused", 1.7], [0.66, "#r-x", 1.65], [0.94, null, 1]],
+    ranking: [[0, ".title", 1.5], [0.07, "#g-f", 1.7], [0.17, "#g-list", 1.45], [0.48, "#g-c", 1.7], [0.57, "#g-list", 1.45], [0.83, "#g-k", 1.7], [0.95, null, 1]],
+    safety: [[0, ".title", 1.5], [0.09, "#s-stack", 1.15], [0.25, ".layer:nth-of-type(2)", 1.75], [0.5, ".layer:nth-of-type(3)", 1.6], [0.62, ".layer:nth-of-type(4)", 1.6], [0.72, ".layer:nth-of-type(5)", 1.6], [0.84, "#s-stat", 1.7]],
+    mcp: [[0, ".title", 1.5], [0.08, "#m-top", 1.7], [0.18, "#m-tools", 1.55], [0.5, "#m-code", 1.7], [0.85, "#m-chips", 1.6]],
+    personas: [[0, ".title", 1.5], [0.09, ".pers:nth-of-type(1)", 1.7], [0.24, ".pers:nth-of-type(2)", 1.7], [0.34, ".pers:nth-of-type(3)", 1.7], [0.44, ".pers:nth-of-type(4)", 1.7], [0.54, ".pers:nth-of-type(5)", 1.7], [0.82, null, 1.02]],
+    stack: [[0, ".title", 1.5], [0.1, ".stk:nth-of-type(2)", 1.6], [0.4, ".stk:nth-of-type(4)", 1.6], [0.66, ".stk:nth-of-type(5)", 1.6], [0.88, null, 1]],
+    outro: [[0, null, 1], [0.25, "#o-t", 1.35]],
+  };
+  const MOVE = 0.65; // seconds one camera move takes
+
   // ---------------------------------------------------------------- stage, timeline, playback
-  const stage = document.getElementById("stage");
-  stage.innerHTML = `<div class="glow" id="glow" style="left:-110px;top:120px"></div><div class="grid" id="grid"></div><div class="vignette"></div>
-    <div id="scenes"></div>
-    <div class="hud"><div class="segs">${window.SCENES.slice(0, -1).map(() => '<div class="seg"><i></i></div>').join("")}</div><div class="lab"><b id="hud-l"></b><span id="hud-n"></span></div></div>
-    <div class="brand">SHITOKAI</div>`;
-  const host = document.getElementById("scenes");
+  const W = 1920, H = 1080, SW = 562, SH = 998, stage = document.getElementById("stage");
+  stage.innerHTML = `<div class="glow" id="glow"></div><div class="grid" id="grid"></div><div class="vignette"></div>
+    <div id="ph"><div id="ph-screen"><div id="scenes"></div><div id="ripple"></div></div><div id="ph-notch"></div></div>`;
+  const host = document.getElementById("scenes"), ph = document.getElementById("ph"), ripple = document.getElementById("ripple");
   let at = 0;
   const TL = window.SCENES.map((s) => {
     const el = document.createElement("section");
-    el.className = "scene"; el.innerHTML = SC[s.id].html; host.appendChild(el);
+    el.className = "scene"; el.dataset.id = s.id; el.innerHTML = SC[s.id].html; host.appendChild(el);
     const o = { ...s, el, start: at, update: SC[s.id].init(el), glow: SC[s.id].glow };
     at += s.seconds; return o;
   });
   window.DURATION = at;
   window.CUES = TL.slice(1).map((s) => +s.start.toFixed(3));
-  const IN = 0.5, OUT = 0.35, segs = all(stage, ".seg i"), glow = document.getElementById("glow"), grid = document.getElementById("grid");
+  // where each focus target sits on the phone screen, measured once from the real layout
+  const hr = host.getBoundingClientRect();
+  const KEYS = TL.flatMap((s) => (FOCUS[s.id] || []).map(([u, sel, z, tap]) => {
+    const el = sel && s.el.querySelector(sel), r = el && el.getBoundingClientRect();
+    return { t: s.start + u * s.seconds, z, tap, x: r ? (r.left + r.width / 2 - hr.left) / hr.width : 0.5, y: r ? (r.top + r.height / 2 - hr.top) / hr.height : 0.5 };
+  }));
+  const IN = 0.5, OUT = 0.35, glow = document.getElementById("glow"), grid = document.getElementById("grid");
 
   window.seek = (t) => {
     t = clamp(t, 0, window.DURATION - 1e-4);
     stage.style.setProperty("--t", t.toFixed(4));
     grid.style.transform = `translate(${-(t * 5) % 72}px, ${-(t * 9) % 72}px)`;
+    // camera: ease from the previous key to the current one
+    let k = 0; while (k + 1 < KEYS.length && KEYS[k + 1].t <= t) k += 1;
+    const b = KEYS[k], a0 = KEYS[k - 1] || { y: 0.5, z: 1 }, m = eio(clamp((t - b.t) / MOVE));
+    const z = lerp(a0.z, b.z, m), half = H / 2 / (SH * z), lo = Math.min(0.5, half - 0.02), hi = Math.max(0.5, 1.02 - half);
+    const y = clamp(lerp(a0.y, b.y, m), lo, hi);
+    ph.style.transform = `translateY(${(0.5 - y) * SH * z}px) scale(${z})`;
+    const tapKey = KEYS.find((q) => q.tap && t >= q.t + MOVE && t < q.t + MOVE + 0.6);
+    if (tapKey) { const r = (t - tapKey.t - MOVE) / 0.6; ripple.style.cssText = `display:block;left:${tapKey.x * SW}px;top:${tapKey.y * SH}px;opacity:${0.55 * (1 - r)};transform:translate(-50%,-50%) scale(${0.35 + 1.1 * eo(r)})`; }
+    else ripple.style.display = "none";
     TL.forEach((s, i) => {
       const lt = t - s.start, on = lt >= 0 && lt < s.seconds;
       s.el.style.display = on ? "" : "none";
-      if (i < segs.length) segs[i].style.width = `${clamp(lt / s.seconds) * 100}%`;
       if (!on) return;
-      const a = eo(seg(lt, 0, IN)), z = i === TL.length - 1 ? 0 : eio(seg(lt, s.seconds - OUT, s.seconds));
-      s.el.style.opacity = a * (1 - z);
-      s.el.style.transform = `translateY(${(1 - a) * 70 - z * 50}px) scale(${0.97 + 0.03 * a})`;
+      const a = eo(seg(lt, 0, IN)), zz = i === TL.length - 1 ? 0 : eio(seg(lt, s.seconds - OUT, s.seconds));
+      s.el.style.opacity = a * (1 - zz);
+      s.el.style.transform = `translateX(${(1 - a) * 160 - zz * 160}px)`;
       s.update(clamp(lt / s.seconds), lt, s.seconds);
       glow.style.background = s.glow;
-      glow.style.transform = `translate(${Math.sin(t * 0.35) * 140}px, ${Math.cos(t * 0.27) * 160 + i * 60}px)`;
-      document.getElementById("hud-l").textContent = s.label;
-      document.getElementById("hud-n").textContent = i < TL.length - 1 ? `${String(i + 1).padStart(2, "0")} / ${String(TL.length - 1).padStart(2, "0")}` : "";
-      if (i === TL.length - 1) segs.forEach((x) => { x.style.width = "100%"; });
+      glow.style.transform = `translate(${Math.sin(t * 0.35) * 220}px, ${Math.cos(t * 0.27) * 90}px)`;
     });
   };
 
   // browser preview: scale to the window, play in real time, scrub
   const params = new URLSearchParams(location.search);
   if (params.has("render")) { document.body.classList.add("render"); window.seek(+params.get("t") || 0); return; }
-  const fit = () => { const b = document.getElementById("fit").getBoundingClientRect(); stage.style.transform = `scale(${Math.min(b.width / 1080, b.height / 1920)})`; };
+  const fit = () => { const r = document.getElementById("fit").getBoundingClientRect(); stage.style.transform = `scale(${Math.min(r.width / W, r.height / H)})`; };
   addEventListener("resize", fit); fit();
   const scrub = document.getElementById("scrub"), clock = document.getElementById("clock"), play = document.getElementById("play");
   let t = +params.get("t") || 0, playing = !params.has("t"), last = performance.now();

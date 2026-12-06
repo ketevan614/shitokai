@@ -10,7 +10,7 @@
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; background: #000; overflow: hidden; }
 #fit { position: fixed; inset: 0 0 44px 0; display: grid; place-items: center; }
-#stage { width: 1080px; height: 1920px; position: relative; overflow: hidden; background: var(--bg); color: var(--text);
+#stage { width: 1920px; height: 1080px; position: relative; overflow: hidden; background: var(--bg); color: var(--text);
          font-family: var(--sans); transform-origin: 50% 50%; flex: none; }
 body.render #fit { inset: 0; display: block; }
 body.render #bar { display: none; }
@@ -120,7 +120,7 @@ body.render #bar { display: none; }
 .phone { --tilt: 0deg; position: relative; width: 720px; height: 1080px; margin: 34px auto 0; border-radius: 70px; background: #1c1c21; border: 2px solid #34353d; padding: 16px;
          box-shadow: 0 50px 120px rgba(0, 0, 0, .7), 0 0 0 1px #000 inset, 0 0 90px rgba(143, 214, 179, .08); transform: perspective(1800px) rotateY(var(--tilt)); }
 .phone .notch { position: absolute; left: 50%; top: 30px; width: 150px; height: 34px; margin-left: -75px; border-radius: 20px; background: #000; z-index: 3; }
-.phone .screen { position: relative; width: 100%; height: 100%; border-radius: 56px; background: #0A0A0C; overflow: hidden; font-size: 27px; color: #F2F2F3; }
+.phone .screen { position: relative; width: 100%; height: 100%; border-radius: 56px; background: #0A0A0C; overflow: hidden; font-size: 29px; color: #F2F2F3; }
 .ph-top { display: flex; justify-content: space-between; align-items: center; padding: 78px 30px 18px; font-size: 30px; border-bottom: 1.5px solid #1A1A1F; }
 .ph-badge { font-size: 22px; padding: 7px 16px; border-radius: 999px; border: 1.5px solid #2E2F37; color: #9FA0A6; }
 .pane { position: absolute; left: 0; right: 0; top: 150px; bottom: 0; padding: 24px 26px; }
@@ -150,3 +150,24 @@ body.render #bar { display: none; }
 .stk { padding: 22px 26px; border-radius: 22px; border: 1.5px solid var(--line); background: var(--panel); margin-bottom: 16px; }
 .stk-h { font-size: 32px; font-weight: 700; display: flex; align-items: center; gap: 14px; }
 .stk .chip { font-size: 25px; padding: 10px 18px; }
+.inp { position: absolute; left: 26px; right: 26px; bottom: 30px; padding: 20px 26px; border-radius: 999px; background: #141418; border: 1.5px solid #22232A; color: #5D5D66; display: flex; justify-content: space-between; align-items: center; }
+.inp b { width: 46px; height: 46px; border-radius: 50%; background: #F2F2F3; color: #0A0A0C; display: grid; place-items: center; }
+.pbar { position: absolute; left: 26px; right: 26px; bottom: 30px; padding: 20px 22px; border-radius: 20px; background: #121215; border: 1.5px solid #1A1A1F; display: flex; justify-content: space-between; font-size: 22px; color: #9FA0A6; }
+.pbar b { color: #F2F2F3; }
+#d-par { margin-top: 14px; }
+
+/* landscape frame: one phone in the centre, every scene plays on its screen */
+.glow { left: 310px; top: -110px; }
+#ph { position: absolute; left: 663px; top: 25px; width: 594px; height: 1030px; padding: 14px; border-radius: 66px; background: #1c1c21; border: 2px solid #3a3b44;
+      box-shadow: 0 60px 140px rgba(0, 0, 0, .75), 0 0 120px rgba(143, 214, 179, .07); transform-origin: 50% 50%; will-change: transform; }
+#ph-screen { position: relative; width: 562px; height: 998px; border-radius: 52px; overflow: hidden; background: var(--bg); }
+#ph-notch { position: absolute; left: 50%; top: 26px; width: 120px; height: 30px; margin-left: -60px; border-radius: 16px; background: #000; }
+#scenes { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; transform: scale(.52037); transform-origin: 0 0; }
+#ripple { display: none; position: absolute; width: 96px; height: 96px; border-radius: 50%; background: rgba(143, 214, 179, .55); border: 2px solid rgba(143, 214, 179, .9); pointer-events: none; }
+.scene { padding: 150px 64px 110px; }
+/* the app demo fills the phone itself: no second phone frame */
+.phone { width: auto; height: auto; flex: 1; margin: 22px -64px -140px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; display: flex; transform: none !important; opacity: 1 !important; }
+.phone .notch { display: none; }
+.phone .screen { flex: 1; height: auto; border-radius: 0; zoom: 1.5; border-top: 1.5px solid #1A1A1F; }
+.ph-top { padding: 20px 30px 16px; }
+.pane { top: 86px; }
