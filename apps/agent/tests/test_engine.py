@@ -9,6 +9,7 @@ from autobroker.chain import MockChain
 from autobroker.engine import Engine
 from autobroker.kb import KnowledgeBase, MockRows
 from autobroker.llm import LLM
+from autobroker.models import UserIntent
 from autobroker.personalities import PersonalityStore
 
 
@@ -27,8 +28,15 @@ def make_engine(tmp_path):
     llm.mode = "mock"  # never spend in tests
     engine = Engine(session_id="t", user_id="u", kb=KnowledgeBase(MockRows()), chain=chain,
                     auction=MockAuction(chain, now=clock), llm=llm,
-                    store=PersonalityStore(tmp_path / "p.json"), audit=AuditLog())
+                    store=PersonalityStore(tmp_path / "p.json"), audit=AuditLog(), clock=clock)
     return engine, clock
+
+
+def own_style(engine, id_, **params):
+    """A copy of the built-in 'proxy' style with other parameters."""
+    base = engine.store.get("proxy")
+    engine.store.save(base.model_copy(update={"id": id_, "ownerUserId": "u",
+                                              "params": base.params.model_copy(update=params)}))
 
 
 async def mandate(engine, per_lot_usd=1_500_000):
@@ -148,4 +156,73 @@ def test_a_relisted_lot_is_assessed_and_tracked_afresh(tmp_path):
         assert now.status == "open" and now.endsAt != old
         assert result["verdict"] == "allow", result
         assert engine.assessments["LOT-0001"].lot.endsAt == now.endsAt == engine.tracked["LOT-0001"].endsAt
+    asyncio.run(run())
+
+
+def test_a_won_car_frees_the_slot_for_the_next_lot_without_any_loss(tmp_path):
+    async def run():
+        engine, clock = make_engine(tmp_path)
+        await engine.create_mandate(total_cap_usd=3_000_000, max_per_lot_usd=1_500_000, max_lots=2,
+                                    expires_in_minutes=600, landed_limit_tetri=7_000_000, rail="solana",
+                                    allowed_fuel=[], min_year=0)
+        own_style(engine, "solo", maxConcurrentLots=1)
+        engine.personality_id = "solo"
+        engine.intent = UserIntent(quantity=2)
+        await engine.start_bidding(None)
+        for _ in range(3000):
+            clock.t += 1
+            await engine.tick()
+            if any(t.status == "won" for t in engine.tracked.values()):
+                break
+        won = [i for i, t in engine.tracked.items() if t.status == "won"]
+        assert won and len(engine.tracked) == 2, {i: t.status for i, t in engine.tracked.items()}
+        assert all(t.status != "lost" for t in engine.tracked.values())
+    asyncio.run(run())
+
+
+def test_an_open_question_freezes_only_its_lot_and_lapses_into_no_answer(tmp_path):
+    async def run():
+        engine, clock = make_engine(tmp_path)
+        await mandate(engine)
+        own_style(engine, "strict", minConfidence="high")  # every medium-confidence lot needs a yes
+        engine.lot_personality["LOT-0009"] = "strict"
+        assert (await engine.start_bidding(["LOT-0001"]))[0]["verdict"] == "allow"
+        asked = (await engine.start_bidding(["LOT-0009"]))[0]
+        assert asked["verdict"] == "ask_user", asked
+        ask_id = engine.pending.askId
+        b = engine.tracked["LOT-0001"]
+        for _ in range(3000):
+            clock.t += 1
+            await engine.tick()
+            if b.outbidCount:
+                break
+        assert b.outbidCount and b.status == "leading"  # the outbid was answered while the question was open
+        assert engine.pending and engine.pending.askId == ask_id
+        clock.t = engine.pending.expiresAt + 1
+        await engine.tick()
+        a = engine.tracked["LOT-0009"]
+        assert engine.pending is None and a.status == "walked_away" and a.lastReason == "NO_ANSWER"
+        assert not [x for x in engine.auction._bids.values() if x.lotId == "LOT-0009"]
+        assert any(e.action == "approval.decline" and e.payload.get("reason") == "NO_ANSWER" for e in engine.audit.entries())
+    asyncio.run(run())
+
+
+def test_only_the_reserve_is_held_so_two_lots_fit_and_the_cap_is_never_passed(tmp_path):
+    async def run():
+        engine, clock = make_engine(tmp_path)
+        await engine.create_mandate(total_cap_usd=1_800_000, max_per_lot_usd=1_500_000, max_lots=2,
+                                    expires_in_minutes=600, landed_limit_tetri=7_000_000, rail="solana",
+                                    allowed_fuel=[], min_year=0)
+        results = await engine.start_bidding(["LOT-0001", "LOT-0003"])
+        assert [r["verdict"] for r in results] == ["allow", "allow"], results
+        m = engine.mandate()
+        assert 0 < m.reserved <= m.totalCap
+        for _ in range(3000):
+            clock.t += 1
+            await engine.tick()
+            m = engine.mandate()
+            assert m.reserved + m.spent <= m.totalCap
+            assert all(t.ourBidUsd <= t.maxBidUsd for t in engine.tracked.values())
+            if all(t.status not in ("watching", "leading", "outbid") for t in engine.tracked.values()):
+                break
     asyncio.run(run())

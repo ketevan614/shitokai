@@ -16,7 +16,7 @@ import uuid
 from pathlib import Path
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any, Callable, Literal
 
 from pydantic import BaseModel
 
@@ -42,6 +42,12 @@ WATCH_SCAN_SECONDS = 20  # standing order: how often the open lots are searched 
 SEARCH_LIMIT = 50  # the auction's largest page
 RERANK_SECONDS = 3.0  # a ranking older than this is redone before capital is allocated on it
 GIVEN_UP = ("walked_away", "blocked", "needs_approval")  # not picked again automatically in the same listing
+QUESTION_SECONDS = 120  # an unanswered question is a decline after this long...
+QUESTION_MARGIN = 30  # ...or this many seconds before its lot closes, whichever is first
+TOPUP_STEPS = 8  # a raise authorizes this many increments above the bid, so the next raises need no transaction
+LAST_SECONDS_LEAD = 30  # a last-seconds personality gets its full authorization this long before its window
+TOPUP_FALLBACK = ("OverTotalCap", "OverPerLot")  # chain refusals of a convenience top-up that fall back to the exact need
+WAITING_KA ="სხვა კითხვა ჯერ პასუხგაუცემელია. ამ ლოტზე შემდეგ გკითხავთ."
 # Repair plan order: straighten the structure first, then bolt-on parts, mechanics, safety, paint last.
 REPAIR_STAGES = [
     ("structure", "ძარის გეომეტრია და გასწორება", {"frame_pull", "body_straighten_heavy", "body_straighten_light"}),
@@ -69,6 +75,7 @@ class Tracked(BaseModel):
     # Ask-codes the user approved for this listing. They cover the automatic bids up to maxBidUsd,
     # so one yes is enough and the same question is not repeated before every raise.
     approved: list[str] = []
+    expectedPriceUsd: int = 0  # expected final price when tracking began: ceiling for a jump bid
 
 
 class OrderRow(BaseModel):
@@ -90,6 +97,8 @@ class Pending(BaseModel):
     decision: Decision | None = None
     kind: Literal["bid", "track", "question"] = "question"
     bidUsd: int = 0
+    expiresAt: float = 0.0  # engine clock; 0 = not set (an old saved session)
+    offer: bool = False  # the engine itself offered this lot (low confidence), the user did not ask for it
 
 
 def _now_iso() -> str:
@@ -109,8 +118,10 @@ REFUND_STATUS_KA = {"under_review": "განიხილება", "approved"
 
 class Engine:
     def __init__(self, *, session_id: str, user_id: str, kb: KnowledgeBase, chain: ChainClient,
-                 auction: AuctionClient, llm: LLM, store: PersonalityStore, audit: AuditLog):
+                 auction: AuctionClient, llm: LLM, store: PersonalityStore, audit: AuditLog,
+                 clock: Callable[[], float] | None = None):
         self.session_id, self.user_id = session_id, user_id
+        self._clock = clock or time.time  # the engine's own timing decisions; tests pass a fake one
         self.kb, self.chain, self.auction, self.llm, self.store, self.audit = kb, chain, auction, llm, store, audit
         self.personality_id = DEFAULT_ID
         self.intent: UserIntent | None = None
@@ -121,6 +132,9 @@ class Engine:
         self.tracked: dict[str, Tracked] = {}
         self.orders: dict[str, OrderRow] = {}
         self.pending: Pending | None = None
+        self.preapproved: dict[str, list[str]] = {}  # lot -> ask-codes the user approved while no slot was free
+        # Lots whose question had to wait for the open one: (lot, approved codes, came from allocation)
+        self.waiting_asks: list[tuple[str, frozenset[str], bool]] = []
         self.messages: list[dict] = []  # chat as the user sees it
         self.events: list[dict] = []
         self.subscribers: list[asyncio.Queue] = []
@@ -304,7 +318,7 @@ class Engine:
                             "outsideRequest": len(found) - len(scoped), "excludedByUser": len(scoped) - len(lots),
                             "candidates": sum(1 for o in ranked if o.score > 0 and not o.blocked)}
         self.opportunities = ranked[:limit]
-        self._ranked_at = time.monotonic()
+        self._ranked_at = self._clock()
         self.emit("state")
         return self.opportunities
 
@@ -322,15 +336,53 @@ class Engine:
         auth = self.chain.bid_auth(self.mandate_address, lot_id) if self.mandate_address else None
         return auth.amount if auth and auth.status == "active" else 0
 
-    async def _gate(self, lot_id: str, bid_usd: int, approved: frozenset[str], kind: str) -> dict:
-        """Policy check and on-chain authorization for a bid of `bid_usd`. Places nothing."""
+    def _question_expiry(self, lot_id: str | None) -> float:
+        """A question lapses 120 s after it is asked, or 30 s before its lot closes if sooner."""
+        now, left = self._clock(), self.ends_in.get(lot_id) if lot_id else None
+        return now + QUESTION_SECONDS if left is None else min(now + QUESTION_SECONDS, now + left - QUESTION_MARGIN)
+
+    async def _units(self, bid_usd: int) -> int:
+        return int((await self.auction.quote_fees(bid_usd)).totalBaseUnits)
+
+    def _authorize(self, lot_id: str, units: int, cosigned: bool, *, convenience: bool = False) -> dict | None:
+        """Authorize `units` on-chain. None on success, else the chain_rejected result.
+        A rejection is final and unconditional, never retried with another amount, with ONE
+        deliberate exception: a `convenience` top-up (more than this bid needs) refused for amount
+        reasons (OverTotalCap, OverPerLot) is retried once by the caller with the exact need. That
+        is a fallback to what the bid needs anyway, not a probe of the mandate's limits."""
+        try:
+            sig = self.chain.authorize_bid(self.mandate_address, lot_id, units, cosigned=cosigned)
+        except ChainError as e:
+            self.log("chain", "authorize_bid.rejected", {"lotId": lot_id, "amountBaseUnits": str(units), "error": e.code,
+                                                         **({"topUp": True} if convenience else {})})
+            if not (convenience and e.code in TOPUP_FALLBACK):
+                self.emit("decision", {"lotId": lot_id, "verdict": "chain_rejected", "reasons": [e.code]})
+            return {"verdict": "chain_rejected", "reasons": [e.code],
+                    "explanationKa": f"ბლოკჩეინმა ავტორიზაცია უარყო ({e.code}). თანხა მანდატის ლიმიტებს სცდება, ამიტომ ფსონი არ დაიდება."}
+        self.log("chain", "authorize_bid", {"lotId": lot_id, "amountBaseUnits": str(units)}, sig)
+        return None
+
+    def _affordable_bid(self, lot_id: str) -> int:
+        """The highest bid whose invoice fits what the lot already has authorized on-chain."""
+        step = self.assessments[lot_id].lot.minIncrementUsd
+        return self.models[lot_id].max_bid_for_invoice(usdc_units_to_cents(self._auth_units(lot_id)), step)
+
+    async def _gate(self, lot_id: str, bid_usd: int, approved: frozenset[str], kind: str, *,
+                    auth_usd: int | None = None, topup_usd: int | None = None) -> dict:
+        """Policy check for a bid of `bid_usd`, then on-chain authorization. Places nothing.
+
+        The policy runs on `bid_usd`. The chain must hold an authorization for the invoice at
+        `auth_usd` (default: the bid itself; tracking passes the reserve, below the cap it checked).
+        With `topup_usd` the authorization is raised to that bid's invoice instead, falling back
+        once to the exact need if the chain refuses that convenience amount."""
         if not self.mandate_address:
             return {"verdict": "deny", "reasons": ["NO_MANDATE"],
                     "explanationKa": "ჯერ მანდატი უნდა შექმნათ: მის გარეშე ფსონს ვერ დავდებ."}
         self._bind()
         a = await self.assess(lot_id)
         quote = await self.auction.quote_fees(bid_usd)
-        need = int(quote.totalBaseUnits)
+        need_usd = bid_usd if auth_usd is None else auth_usd
+        need = int(quote.totalBaseUnits) if need_usd == bid_usd else await self._units(need_usd)
         have = self._auth_units(lot_id)
 
         if settings().demo_disable_firewall:
@@ -350,27 +402,43 @@ class Engine:
                 if self.pending is None:
                     self.pending = Pending(askId=uuid.uuid4().hex[:10], lotId=lot_id, questionKa=d.explanationKa,
                                            reasons=d.reasons, needsCosign="OVER_PER_LOT" in d.reasons,
-                                           decision=d, kind=kind, bidUsd=bid_usd)
+                                           decision=d, kind=kind, bidUsd=bid_usd, expiresAt=self._question_expiry(lot_id))
                     self.emit("ask_user", {"askId": self.pending.askId, "lotId": lot_id})
+                elif self.pending.lotId != lot_id:
+                    # One question at a time. This lot waits: it is not an answer, not a stop.
+                    return {"verdict": "waiting", "reasons": ["QUESTION_OPEN"], "explanationKa": WAITING_KA}
                 return {"verdict": "ask_user", "reasons": d.reasons, "explanationKa": d.explanationKa,
                         "askId": self.pending.askId}
 
+        got = have
         if have < need:
-            try:
-                sig = self.chain.authorize_bid(self.mandate_address, lot_id, need, cosigned="OVER_PER_LOT" in approved)
-            except ChainError as e:
-                # Final and unconditional. Never retried with another amount.
-                self.log("chain", "authorize_bid.rejected", {"lotId": lot_id, "amountBaseUnits": str(need), "error": e.code})
-                self.emit("decision", {"lotId": lot_id, "verdict": "chain_rejected", "reasons": [e.code]})
-                return {"verdict": "chain_rejected", "reasons": [e.code],
-                        "explanationKa": f"ბლოკჩეინმა ავტორიზაცია უარყო ({e.code}). თანხა მანდატის ლიმიტებს სცდება, ამიტომ ფსონი არ დაიდება."}
-            self.log("chain", "authorize_bid", {"lotId": lot_id, "amountBaseUnits": str(need)}, sig)
+            cosigned = "OVER_PER_LOT" in approved
+            if topup_usd and topup_usd > need_usd:
+                got = await self._units(topup_usd)
+                rejected = self._authorize(lot_id, got, cosigned, convenience=True)
+                if rejected and rejected["reasons"][0] in TOPUP_FALLBACK:
+                    got, rejected = need, self._authorize(lot_id, need, cosigned)
+            else:
+                got, rejected = need, self._authorize(lot_id, need, cosigned)
+            if rejected:
+                return rejected
         return {"verdict": "allow", "reasons": [], "invoiceUsd": quote.totalUsd,
-                "authorizedUsd": max(usdc_units_to_cents(need), usdc_units_to_cents(have))}
+                "authorizedUsd": usdc_units_to_cents(got)}
 
     async def propose_bid(self, lot_id: str, bid_usd: int, approved: frozenset[str] = frozenset(),
                           kind: str = "bid") -> dict:
-        gate = await self._gate(lot_id, bid_usd, approved, kind)
+        t = self.tracked.get(lot_id)
+        followed = t is not None and t.status in ACTIVE
+        topup = None
+        if followed and lot_id in self.assessments:  # authorize a few raises ahead, never above the lot's own limit
+            topup = max(bid_usd, min(t.maxBidUsd, bid_usd + TOPUP_STEPS * self.assessments[lot_id].lot.minIncrementUsd))
+        gate = await self._gate(lot_id, bid_usd, approved, kind, topup_usd=topup)
+        if gate["verdict"] == "chain_rejected" and followed and gate["reasons"] == ["OverTotalCap"]:
+            # Not even this bid's own invoice fits the free capital. Keep the lot, lower its limit to
+            # what is already authorized; the normal rule walks away when the next bid is above it.
+            t.maxBidUsd = min(t.maxBidUsd, self._affordable_bid(lot_id))
+            self.log("agent", "limit.lowered", {"lotId": lot_id, "maxBidUsd": t.maxBidUsd})
+            return {**gate, "verdict": "no_capital"}
         if gate["verdict"] != "allow":
             return gate
         try:
@@ -409,27 +477,35 @@ class Engine:
         keeps refilling free slots until the mandate or the user's quantity is used up."""
         if not self.mandate_address:
             return [{"verdict": "deny", "reasons": ["NO_MANDATE"]}]
-        if lot_ids is None:
+        automatic = lot_ids is None
+        skip: set[str] = set()
+        active: set[str] = set()
+        if automatic:
             self.auto = True
-            if not self.opportunities or time.monotonic() - self._ranked_at > RERANK_SECONDS:
+            if not self.opportunities or self._clock() - self._ranked_at > RERANK_SECONDS:
                 await self.find_opportunities()  # prices move and lots close: never allocate on an old ranking
             active = {i for i, t in self.tracked.items() if t.status in ACTIVE}
             skip = {i for i, t in self.tracked.items() if t.status in GIVEN_UP and not self._relisted(t)}
-            lot_ids = strategy.allocate(self.opportunities, mandate=self.mandate(), personality=self.personality,
+            # A lot the user already approved while no slot was free no longer needs the question.
+            opps = [o.model_copy(update={"reasons": [r for r in o.reasons if r != "NEEDS_APPROVAL_LOW_CONFIDENCE"]})
+                    if o.lotId in self.preapproved else o for o in self.opportunities]
+            lot_ids = strategy.allocate(opps, mandate=self.mandate(), personality=self.personality,
                                         intent=self.intent or UserIntent(), active_lot_ids=active,
                                         ends_in=self.ends_in, skip=skip)
         results = []
         for lot_id in lot_ids:
+            appr = approved | frozenset(self.preapproved.get(lot_id, ()))
             a = await self._current(lot_id)
             cap = strategy.personality_cap(a, self.models[lot_id], self.personality_for(lot_id), self.mandate(),
                                            self._auth_units(lot_id))
-            if "OVER_PER_LOT" in approved:  # the user co-signed: only the economics cap the bid now
+            if "OVER_PER_LOT" in appr:  # the user co-signed: only the economics cap the bid now
                 cap = max(cap, int(a.safeCeilingUsd * self.personality_for(lot_id).params.maxBidFractionOfCeiling)
                           // a.lot.minIncrementUsd * a.lot.minIncrementUsd)
+            prev = self.tracked.get(lot_id)
             t = self._tracked(lot_id, restart=True)
             t.currentBidUsd, t.endsAt = a.lot.currentBidUsd, a.lot.endsAt
             t.maxBidUsd = cap
-            t.approved = sorted(approved)
+            t.approved = sorted(appr)
             if a.lot.status != "open" or self.ends_in.get(lot_id, 1.0) <= 0:
                 # Closed since it was ranked: reserve nothing on-chain for an auction that is over.
                 t.status, t.lastReason = "lost", "LOT_CLOSED"
@@ -440,20 +516,71 @@ class Engine:
                 t.lastReason = (a.blockReasons or ["PRICE_ABOVE_CAP"])[0]
                 results.append({"lotId": lot_id, "verdict": "deny", "reasons": [t.lastReason]})
                 continue
-            # Authorize the whole cap once, so later raises need no new chain transaction
-            # (a sniper cannot wait for one in the last seconds).
-            gate = await self._gate(lot_id, cap, approved, "track")
+            # The policy (and so every ask-code) is checked once at the whole cap. On-chain only the
+            # reserve is authorized: a lot normally sells far below its cap, and the rest of the
+            # mandate stays free for other lots. propose_bid tops up on demand.
+            reserve = min(self._reserve(lot_id, a, cap), cap)
+            opp = next((o for o in self.opportunities if o.lotId == lot_id), None) or self._score(lot_id)
+            gate = await self._gate(lot_id, cap, appr, "track", auth_usd=reserve)
+            if gate["verdict"] == "waiting":  # another question is open: leave this lot as it was, ask later
+                if prev is not None:
+                    self.tracked[lot_id] = prev
+                else:
+                    self.tracked.pop(lot_id, None)
+                if all(w[0] != lot_id for w in self.waiting_asks):
+                    self.waiting_asks.append((lot_id, appr, automatic))
+                results.append({"lotId": lot_id, "maxBidUsd": cap, **gate})
+                continue
+            self.preapproved.pop(lot_id, None)
             if gate["verdict"] == "allow":
                 d = await self.auction.get_lot(lot_id)
-                t.status, t.authorizedUsd = "watching", gate["authorizedUsd"]
+                t.status, t.authorizedUsd, t.expectedPriceUsd = "watching", gate["authorizedUsd"], opp.expectedPriceUsd
                 t.firstSeenSecondsLeft, t.endsAt = d.endsInMs / 1000, d.endsAt
-                self.log("agent", "tracking.started", {"lotId": lot_id, "maxBidUsd": cap, "personality": t.personalityId})
+                self.log("agent", "tracking.started", {"lotId": lot_id, "maxBidUsd": cap, "reserveUsd": reserve,
+                                                       "personality": t.personalityId})
             else:
                 t.status = "needs_approval" if gate["verdict"] == "ask_user" else "blocked"
                 t.lastReason = (gate["reasons"] or [""])[0]
             results.append({"lotId": lot_id, "maxBidUsd": cap, **gate})
+        if automatic:
+            await self._offer_for_approval(lot_ids, active, skip, results)
         self.emit("state")
         return results
+
+    def _reserve(self, lot_id: str, a: LotAssessment, cap: int) -> int:
+        """The bid whose invoice is worth reserving on-chain at the start (rivals' 90th percentile)."""
+        model, history = self.models[lot_id], self._history(a)
+        rivals = strategy.fit_rival_model(history, model.value_ceiling(0, a.lot.minIncrementUsd))
+        return strategy.reserve_bid(a, rivals, history, cap)
+
+    def _free_slots(self) -> int:
+        """How many more lots can be chased now: the strategy's concurrency and the cars still wanted."""
+        m = self.mandate()
+        wanted = min((self.intent or UserIntent()).quantity, m.maxLots) - m.lotsWon
+        return min(self.personality.params.maxConcurrentLots, wanted) - sum(t.status in ACTIVE for t in self.tracked.values())
+
+    async def _offer_for_approval(self, started: list[str], active: set[str], skip: set[str], results: list) -> None:
+        """Allocation never picks a lot that needs the user's yes. Offer the best one as a question
+        (the ordinary track path), unless a question is open or no car is still wanted."""
+        m = self.mandate()
+        if self.pending is not None or m.revoked or (self.intent or UserIntent()).quantity - m.lotsWon <= 0:
+            return
+        lot_id = strategy.best_needing_approval(self.opportunities, chosen=[*started, *active],
+                                                skip=skip | set(self.preapproved), ends_in=self.ends_in)
+        if lot_id is None:
+            return
+        results += await self.start_bidding([lot_id])
+        if self.pending is not None and self.pending.lotId == lot_id:
+            self.pending.offer = True
+
+    async def _drain_waiting(self) -> None:
+        """Ask the questions that waited for the open one, now that the slot is free."""
+        while self.waiting_asks and self.pending is None:
+            lot_id, approved, automatic = self.waiting_asks.pop(0)
+            t = self.tracked.get(lot_id)
+            if (t and t.status in (*ACTIVE, "won")) or (automatic and self._free_slots() <= 0):
+                continue
+            await self.start_bidding([lot_id], approved)
 
     async def stop_bidding(self, lot_id: str, reason: str = "USER_STOPPED") -> None:
         t = self.tracked.get(lot_id)
@@ -475,11 +602,41 @@ class Engine:
             if poll:
                 for event in poll():
                     await self.handle_event(event)
-            if self.pending is not None:
-                return  # a question is open: do not act until the user answers
+            await self._expire_pending()
             await self._watch()
-            for t in [t for t in self.tracked.values() if t.status in ACTIVE]:
-                await self._act(t)
+            # An open question freezes only the lot it is about. The soonest-closing lot goes first.
+            for t in sorted((t for t in self.tracked.values() if t.status in ACTIVE),
+                            key=lambda t: _ts(t.endsAt) or float("inf")):
+                if t.status in ACTIVE and not (self.pending and self.pending.lotId == t.lotId):
+                    await self._act(t)
+
+    async def _expire_pending(self) -> None:
+        """An unanswered question is a decline (NO_ANSWER): nothing is bid on it."""
+        p = self.pending
+        if p is None or p.expiresAt <= 0 or self._clock() < p.expiresAt:
+            return
+        self.pending = None
+        self.log("user", "approval.decline", {"askId": p.askId, "lotId": p.lotId, "reasons": p.reasons, "reason": "NO_ANSWER"})
+        t = self.tracked.get(p.lotId) if p.lotId else None
+        self.say(f"პასუხი ვერ მივიღე, ამიტომ {t.title + ' (' + p.lotId + ')' if t else 'ეს ლოტი'} გამოვტოვე და ფსონს არ ვდებ."
+                 if p.lotId else "პასუხი ვერ მივიღე, ამიტომ კითხვა დავხურე.")
+        if p.lotId:
+            await self.stop_bidding(p.lotId, "NO_ANSWER")
+        self.emit("state")
+        await self._refill()
+
+    async def _top_up_to_cap(self, t: Tracked) -> None:
+        """Last-seconds entry: the whole limit is authorized before the window opens, so no chain
+        transaction is needed while bidding. A refusal lowers the lot's limit to what is held."""
+        want = await self._units(t.maxBidUsd)
+        if self._auth_units(t.lotId) >= want:
+            return
+        rejected = self._authorize(t.lotId, want, "OVER_PER_LOT" in t.approved, convenience=True)
+        if rejected is None:
+            t.authorizedUsd = usdc_units_to_cents(want)
+        elif rejected["reasons"][0] in TOPUP_FALLBACK:
+            t.maxBidUsd = min(t.maxBidUsd, self._affordable_bid(t.lotId))
+            self.log("agent", "limit.lowered", {"lotId": t.lotId, "maxBidUsd": t.maxBidUsd})
 
     async def _act(self, t: Tracked) -> None:
         self._bind()
@@ -498,7 +655,10 @@ class Engine:
         state = strategy.LotState(seconds_left=d.endsInMs / 1000, first_seen_seconds_left=t.firstSeenSecondsLeft,
                                   current_bid=d.currentBidUsd, increment=d.minNextBidUsd - d.currentBidUsd or d.minIncrementUsd,
                                   we_lead=we_lead, outbid_count=t.outbidCount, has_bid=t.ourBidUsd > 0)
-        action = strategy.plan_bid(self.store.get(t.personalityId), state, t.maxBidUsd)
+        p = self.store.get(t.personalityId)
+        if p.params.entryTiming == "last_seconds" and state.seconds_left <= (p.params.lastSecondsWindow or 10) + LAST_SECONDS_LEAD:
+            await self._top_up_to_cap(t)
+        action = strategy.plan_bid(p, state, t.maxBidUsd, jump_ceiling=t.expectedPriceUsd)
         t.lastReason = action.reason
         if action.kind == "bid":
             result = await self.propose_bid(t.lotId, action.amount, frozenset(t.approved), kind="track")
@@ -516,9 +676,9 @@ class Engine:
         """Standing order: keep searching for lots that fit the request and bid when one does."""
         if not (self.auto and self.intent and self.intent.horizon == "watch" and self.mandate_address):
             return
-        if time.time() - self._last_scan < WATCH_SCAN_SECONDS:
+        if self._clock() - self._last_scan < WATCH_SCAN_SECONDS:
             return
-        self._last_scan = time.time()
+        self._last_scan = self._clock()
         m = self.mandate()
         if m.revoked or m.lotsWon >= min(m.maxLots, self.intent.quantity):
             self.auto = False
@@ -531,7 +691,10 @@ class Engine:
             self.say(f"ვიპოვე შესაფერისი ლოტი: {t.title} ({lot_id}). ვიწყებ ფსონების დადებას {fmt_usd(t.maxBidUsd)}-მდე.")
 
     async def _refill(self) -> None:
-        if self.auto and self.pending is None and self.mandate_address:
+        if self.mandate_address:
+            await self._drain_waiting()
+        # An open question does not stop the refill: a lot that needs a question of its own waits for it.
+        if self.auto and self.mandate_address:
             m = self.mandate()
             if not m.revoked and m.lotsWon < m.maxLots:
                 self._ranked_at = 0.0  # search and rank again: the next best lot is the best one still open
@@ -561,6 +724,7 @@ class Engine:
             t.status = "won"
             self.emit("won", {"lotId": lot_id})
             await self.settle(data["orderId"])
+            await self._refill()  # allocate counts the cars won and the lots active, so no more than wanted is chased
         elif event.type == "lot.lost" and t:
             t.authorizedUsd = 0
             if t.status != "walked_away":  # we left on purpose: keep that and its reason on screen
@@ -740,7 +904,7 @@ class Engine:
 
     # ------------------------------------------------------------------ human in the loop
     def ask(self, question_ka: str) -> str:
-        self.pending = Pending(askId=uuid.uuid4().hex[:10], questionKa=question_ka)
+        self.pending = Pending(askId=uuid.uuid4().hex[:10], questionKa=question_ka, expiresAt=self._question_expiry(None))
         self.emit("ask_user", {"askId": self.pending.askId})
         return self.pending.askId
 
@@ -751,16 +915,25 @@ class Engine:
         self.pending = None
         self.log("user", f"approval.{choice}", {"askId": ask_id, "lotId": p.lotId, "reasons": p.reasons})
         if p.kind == "question" or p.lotId is None:
+            await self._drain_waiting()
             return {"choice": choice}
         if choice != "approve":
             await self.stop_bidding(p.lotId, "USER_DECLINED")
             await self._refill()
             return {"choice": "decline", "lotId": p.lotId, "next": "moved_on"}
         approved = frozenset(r for r in p.reasons if r in ASK_CODES)  # only ask-codes can be approved
-        if p.kind == "track":
+        if p.offer and self._free_slots() <= 0:
+            # Approved, but every slot is busy: remember the yes, the lot is picked at the next allocation.
+            self.preapproved[p.lotId] = sorted(approved)
+            if (t := self.tracked.get(p.lotId)) and t.status == "needs_approval":
+                del self.tracked[p.lotId]
+            self.emit("state")
+            result = {"verdict": "preapproved", "reasons": []}
+        elif p.kind == "track":
             result = (await self.start_bidding([p.lotId], approved))[0]
         else:
             result = await self.propose_bid(p.lotId, p.bidUsd, approved)
+        await self._drain_waiting()
         return {"choice": "approve", "lotId": p.lotId, "cosigned": p.needsCosign, "result": result}
 
     # ------------------------------------------------------------------ views
@@ -799,6 +972,8 @@ class Engine:
                 "intent": self.intent.model_dump() if self.intent else None, "auto": self.auto,
                 "lotPersonality": self.lot_personality, "messages": self.messages[-200:],
                 "tracked": [t.model_dump() for t in self.tracked.values()],
+                "pending": self.pending.model_dump(mode="json") if self.pending else None,
+                "preapproved": self.preapproved,
                 "orders": [o.model_dump() for o in self.orders.values()]}
         self.store_path.parent.mkdir(parents=True, exist_ok=True)
         self.store_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -817,6 +992,10 @@ class Engine:
             self.mandate_address = data["mandateAddress"]
             self.tracked = {t["lotId"]: Tracked.model_validate(t) for t in data.get("tracked") or []}
             self.auto = bool(data.get("auto"))
+            self.preapproved = data.get("preapproved") or {}
+            self.pending = Pending.model_validate(data["pending"]) if data.get("pending") else None
+            if self.pending and self.pending.expiresAt <= 0:  # saved before questions expired
+                self.pending.expiresAt = self._question_expiry(self.pending.lotId)
         except Exception:
             self.mandate_address = None
         return True
@@ -832,7 +1011,7 @@ class Engine:
             "assessments": {k: v.model_dump(mode="json") for k, v in self.assessments.items()},
             "tracked": [t.model_dump(exclude={"firstSeenSecondsLeft", "bidId"}) for t in self.tracked.values()],
             "orders": [o.model_dump() for o in self.orders.values()],
-            "pending": self.pending.model_dump(mode="json", exclude={"kind", "bidUsd"}) if self.pending else None,
+            "pending": self.pending.model_dump(mode="json", exclude={"kind", "bidUsd", "offer"}) if self.pending else None,
             "messages": self.messages, "llm": self.llm.stats(),
             "modes": {"kb": self.kb.backend, "auction": s.auction_mode, "chain": s.chain_mode, "llm": self.llm.mode},
         }

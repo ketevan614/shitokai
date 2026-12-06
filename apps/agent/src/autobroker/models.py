@@ -108,6 +108,7 @@ class PersonalityParams(BaseModel):
     minConfidence: Confidence
     maxConcurrentLots: int = Field(ge=1, le=10)
     walkAwayAfterOutbids: int = Field(ge=0, le=50)
+    maxJumps: int = Field(default=0, ge=0, le=50)  # jump bids allowed before bidding the minimum; 0 = unlimited
 
 
 class Personality(BaseModel):

@@ -160,6 +160,23 @@ def personality_cap(a: LotAssessment, model: CostModel, personality: Personality
     return max(cap, 0)
 
 
+RESERVE_Z90 = 1.2816  # z-score of the 90th percentile of a normal distribution
+
+
+def reserve_bid(a: LotAssessment, model: RivalModel, history_cents: list[int], cap: int) -> int:
+    """The bid worth reserving capital for at the start: the rivals' 90th-percentile top price
+    (log-normal, same model as score_lot) or four steps above the first bid, whichever is higher,
+    never above `cap` and never below the first bid. The knapsack counts this, not the full cap,
+    because a lot normally sells far below its cap. `history_cents` is accepted for symmetry
+    with score_lot; the fitted `model` already contains it."""
+    step = a.lot.minIncrementUsd
+    first_bid = a.lot.currentBidUsd + step
+    if cap < first_bid:
+        return cap
+    p90 = round_down_to(int(math.exp(model.mu + RESERVE_Z90 * model.sigma)), step) + step
+    return min(cap, max(first_bid + 4 * step, p90))
+
+
 def score_lot(a: LotAssessment, model: CostModel, personality: Personality, intent: UserIntent,
               mandate: MandateView | None, history_cents: list[int]) -> Opportunity:
     """`intent` reaches exactly two things here: the risk weights (purpose) and the preference
@@ -198,6 +215,7 @@ def score_lot(a: LotAssessment, model: CostModel, personality: Personality, inte
     utility = p_win * (worth + bonus if worth > 0 else worth)
     reasons += [f"PREFERRED:{k}" for k, v in matches.items() if v >= 0.5]
     capital_tetri = model.total_tetri(max_bid)
+    reserve = reserve_bid(a, rivals, history_cents, max_bid)
     roi = (margin / capital_tetri) if capital_tetri else 0.0
 
     reasons.append(f"RIVALS_FROM_{rivals.source.upper()}")
@@ -208,9 +226,26 @@ def score_lot(a: LotAssessment, model: CostModel, personality: Personality, inte
     return Opportunity(
         lotId=lot.lotId, title=title, score=round(utility / 100, 2), winProbability=round(p_win, 3),
         expectedPriceUsd=price, expectedMarginGel=margin, expectedProfitGel=int(p_win * margin),
-        capitalUsd=model.invoice_cents(max_bid), roi=round(roi, 3), maxBidUsd=max_bid,
+        capitalUsd=model.invoice_cents(reserve), roi=round(roi, 3), maxBidUsd=max_bid,
         confidence=a.cost.confidence, riskFlags=flags, reasons=reasons,
     )
+
+
+def best_needing_approval(opps: list[Opportunity], chosen: list[str], skip: set[str],
+                          ends_in: dict[str, float]) -> str | None:
+    """The best lot to ask the user about: unblocked, positive score, flagged low confidence,
+    not skipped or already chosen, closing in at least 60 s (unknown time counts as enough).
+    Offered only when nothing is chosen or it beats the weakest chosen lot's score."""
+    cands = [o for o in opps
+             if not o.blocked and o.score > 0 and "NEEDS_APPROVAL_LOW_CONFIDENCE" in o.reasons
+             and o.lotId not in skip and o.lotId not in chosen and ends_in.get(o.lotId, 60.0) >= 60.0]
+    if not cands:
+        return None
+    best = max(cands, key=lambda o: o.score)
+    picked = [o.score for o in opps if o.lotId in chosen]
+    if chosen and picked and best.score <= min(picked):
+        return None
+    return best.lotId
 
 
 def rank(opps: list[Opportunity]) -> list[Opportunity]:
@@ -305,8 +340,11 @@ class BidAction:
 OUTBID_COUNT_FROM_SHARE = 0.7  # walkAwayAfterOutbids counts only above this share of the max bid
 
 
-def plan_bid(personality: Personality, state: LotState, max_bid: int) -> BidAction:
-    """What this personality does on this lot right now. Never returns more than `max_bid`."""
+def plan_bid(personality: Personality, state: LotState, max_bid: int, jump_ceiling: int = 0) -> BidAction:
+    """What this personality does on this lot right now. Never returns more than `max_bid`.
+
+    A jump-style personality jumps only while `outbid_count < maxJumps` (maxJumps 0 = always),
+    then bids the minimum increment. `jump_ceiling > 0` caps a jump (never the minimum bid)."""
     p = personality.params
     if state.seconds_left <= 0:
         return BidAction("wait", reason="LOT_CLOSED")
@@ -328,7 +366,9 @@ def plan_bid(personality: Personality, state: LotState, max_bid: int) -> BidActi
             return BidAction("wait", reason="WAITING_FOR_MID")
 
     amount = next_min
-    if p.incrementStyle == "jump":
+    if p.incrementStyle == "jump" and (not p.maxJumps or state.outbid_count < p.maxJumps):
         jump = round_down_to(int((p.jumpFraction or 0.25) * (max_bid - state.current_bid)), state.increment)
         amount = state.current_bid + max(jump, state.increment)
+        if jump_ceiling > 0:
+            amount = max(min(amount, jump_ceiling), next_min)
     return BidAction("bid", amount=min(amount, max_bid), reason="ENTER" if not state.has_bid else "ANSWER_OUTBID")

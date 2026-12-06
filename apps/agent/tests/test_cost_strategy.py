@@ -4,6 +4,7 @@ Fixed inputs: fx 2.5 GEL/USD, broker fee $300 (30_000 cents), ASKING_TO_SALE_PCT
 Money: bids in USD cents, repair/customs/resale in GEL tetri.
 """
 import math
+import types
 from decimal import Decimal
 
 import pytest
@@ -14,7 +15,7 @@ from autobroker.kb.base import CustomsResult, FeeResult, ModelRef, PriceStat, Sh
 from autobroker.models import (DamageAssessment, DamagePart, FirewallReport, Lot, LotAssessment, MandateView,
                                Opportunity, SoftPrefs, UserIntent)
 from autobroker.personalities import BUILTIN, PersonalityStore
-from autobroker.strategy import LotState, RivalModel, allocate, plan_bid, score_lot, win_stats
+from autobroker.strategy import LotState, RivalModel, allocate, plan_bid, reserve_bid, score_lot, win_stats
 
 FX = Decimal("2.5")
 
@@ -146,6 +147,18 @@ def test_bidding_strategy(tmp_path):
         for has_bid in (True, False):  # a jump bid is clamped to the cap
             a = plan_bid(p, LotState(5, 120, 390_000, 2_500, False, 0, has_bid), 395_000)
             assert a.kind in ("bid", "wait", "walk_away") and a.amount <= 395_000
+
+    strat = store.get("strategist")  # one decisive jump, then minimum raises; jump_ceiling caps the jump
+    s0 = LotState(60, 120, 300_000, 2_500, False, 0, True)
+    jump = plan_bid(strat, s0, 400_000)
+    assert jump.amount > 302_500
+    assert plan_bid(strat, s0, 400_000, jump_ceiling=310_000).amount == 310_000
+    assert plan_bid(strat, LotState(60, 120, 300_000, 2_500, False, 1, True), 400_000).amount == 302_500
+    rm = RivalModel(mu=math.log(300_000), sigma=0.3, source="prior")
+    la = types.SimpleNamespace(lot=types.SimpleNamespace(currentBidUsd=300_000, minIncrementUsd=2_500))
+    r = reserve_bid(la, rm, [], 500_000)
+    assert 302_500 <= r <= 500_000 and r % 2_500 == 0
+    assert reserve_bid(la, rm, [], 301_000) == 301_000
 
     # (c) allocation: two good lots of $5000 invoice each; free capital $7000 covers only one
     opps = [_opp("A", 5.0, 500_000), _opp("B", 9.0, 500_000)]
