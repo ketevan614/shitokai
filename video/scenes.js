@@ -294,7 +294,7 @@
 
   // ---------------------------------------------------------------- 5. safety layers
   const LAYERS = [["Firewall", "გამყიდველის ტექსტს იზოლირებული მოდელი ამოწმებს"], ["Typed fields", "მოდელი მხოლოდ ველებს ავსებს, ფულს კოდი ითვლის"],
-    ["Policy check", "კოდი წყვეტს: allow · ask user · deny"], ["Solana მანდატი", "ლიმიტს სმარტ კონტრაქტი იცავს"], ["Audit hash chain", "ყველა გადაწყვეტილება ჯაჭვშია ჩაწერილი"]];
+    ["Policy check", "კოდი წყვეტს: allow · ask user · deny"], ["AP2 მანდატი · Solana", "ლიმიტს სმარტ კონტრაქტი იცავს"], ["Audit hash chain", "ყველა გადაწყვეტილება ჯაჭვშია ჩაწერილი"]];
   SC.safety = {
     glow: "#D47B6D",
     html: `${head("04 · Safety", "<em>5 ფენა</em> ბიდსა და<br>შეცდომას შორის")}
@@ -409,7 +409,7 @@
 
   // ---------------------------------------------------------------- tech stack
   const STACK = [["აგენტი", "var(--teal)", ["Python 3.12", "FastAPI", "Claude Sonnet + Haiku", "Pydantic"]], ["ცოდნის ბაზა", "var(--blue)", ["Postgres · Supabase", "pgvector", "trigram search", "fastembed"]],
-    ["აუქციონის სერვერი", "var(--amber)", ["TypeScript", "Node.js · Express", "MCP SDK", "webhooks"]], ["On-chain", "var(--violet)", ["Solana devnet", "Anchor · Rust", "test USDC"]],
+    ["აუქციონის სერვერი", "var(--amber)", ["TypeScript", "MCP SDK", "TBC Checkout emulator", "webhooks"]], ["On-chain", "var(--violet)", ["AP2 mandates", "Solana devnet", "Anchor · Rust", "test USDC"]],
     ["აპლიკაციები", "var(--green)", ["React", "Vite", "SSE live updates"]], ["მონაცემების pipeline", "var(--red)", ["Python collector", "Chrome DevTools", "cron"]]];
   SC.stack = {
     glow: "#7C9CC2",
@@ -447,7 +447,8 @@
   // ---------------------------------------------------------------- camera
   // The whole video is one phone in the centre of a landscape frame. Per scene: [u, selector, zoom, tap?].
   // At fraction u of the scene the camera starts moving to that element (null = the whole phone).
-  const FOCUS = {
+  const SLOW = new URLSearchParams(location.search).get("v") === "slow"; // calmer cut: wider shots, few camera moves
+  const FOCUS_FAST = {
     problem: [[0, null, 1], [0.07, ".title", 1.55], [0.17, ".pain:nth-of-type(1)", 1.75], [0.36, ".pain:nth-of-type(2)", 1.75], [0.55, ".pain:nth-of-type(3)", 1.75], [0.72, ".pain:nth-of-type(4)", 1.75], [0.9, "#p-foot", 1.45]],
     demo: [[0, ".title", 1.45], [0.07, "#d-mand", 1.65], [0.115, "#d-btn", 1.75, 1], [0.17, ".strat", 1.7, 1], [0.26, "#d-me", 1.6], [0.36, "#d-ai", 1.6], [0.43, "#d-ai2", 1.6],
       [0.52, ".cand", 1.6], [0.6, ".cand", 1.8, 1], [0.68, ".pbar", 1.6], [0.74, ".live", 1.7], [0.82, "#d-feed", 1.7], [0.91, "#d-won", 1.6]],
@@ -460,7 +461,21 @@
     stack: [[0, ".title", 1.5], [0.1, ".stk:nth-of-type(2)", 1.6], [0.4, ".stk:nth-of-type(4)", 1.6], [0.66, ".stk:nth-of-type(5)", 1.6], [0.88, null, 1]],
     outro: [[0, null, 1], [0.25, "#o-t", 1.35]],
   };
-  const MOVE = 0.65; // seconds one camera move takes
+  const FOCUS_SLOW = {
+    problem: [[0, null, 1], [0.08, ".pain:nth-of-type(2)", 1.3], [0.52, ".pain:nth-of-type(3)", 1.3], [0.9, null, 1.08]],
+    demo: [[0, null, 1.05], [0.06, "#d-mand", 1.45], [0.115, "#d-btn", 1.45, 1], [0.26, "#d-ai", 1.45], [0.52, ".cand:nth-of-type(3)", 1.4], [0.74, "#d-feed", 1.45], [0.92, "#d-won", 1.3]],
+    kb: [[0, null, 1.05], [0.1, ".pipe:nth-of-type(3)", 1.4], [0.48, "#k-tbl", 1.5], [0.92, null, 1.05]],
+    retrieval: [[0, null, 1.05], [0.08, "#r-v", 1.4], [0.4, "#r-fused", 1.45], [0.68, "#r-x", 1.45]],
+    ranking: [[0, null, 1.05], [0.07, "#g-f", 1.5], [0.2, "#g-list", 1.35], [0.83, "#g-k", 1.45]],
+    safety: [[0, null, 1.05], [0.1, "#s-stack", 1.22], [0.84, "#s-stat", 1.45]],
+    mcp: [[0, null, 1.05], [0.1, "#m-tools", 1.35], [0.52, "#m-code", 1.5]],
+    personas: [[0, null, 1.05], [0.1, ".pers:nth-of-type(2)", 1.35], [0.5, ".pers:nth-of-type(4)", 1.35], [0.86, null, 1.03]],
+    stack: [[0, null, 1.05], [0.12, ".stk:nth-of-type(2)", 1.3], [0.55, ".stk:nth-of-type(5)", 1.3]],
+    outro: [[0, null, 1], [0.25, "#o-t", 1.3]],
+  };
+  const FOCUS = SLOW ? FOCUS_SLOW : FOCUS_FAST;
+  const MOVE = SLOW ? 1.1 : 0.65; // seconds one camera move takes
+  const AHEAD = SLOW ? 1.22 : 1;   // calm cut: a scene finishes building early, then holds so there is time to look
 
   // ---------------------------------------------------------------- stage, timeline, playback
   const W = 1920, H = 1080, SW = 562, SH = 998, stage = document.getElementById("stage");
@@ -480,7 +495,7 @@
   const hr = host.getBoundingClientRect();
   const KEYS = TL.flatMap((s) => (FOCUS[s.id] || []).map(([u, sel, z, tap]) => {
     const el = sel && s.el.querySelector(sel), r = el && el.getBoundingClientRect();
-    return { t: s.start + u * s.seconds, z, tap, x: r ? (r.left + r.width / 2 - hr.left) / hr.width : 0.5, y: r ? (r.top + r.height / 2 - hr.top) / hr.height : 0.5 };
+    return { t: s.start + (u * s.seconds) / AHEAD, z, tap, x: r ? (r.left + r.width / 2 - hr.left) / hr.width : 0.5, y: r ? (r.top + r.height / 2 - hr.top) / hr.height : 0.5 };
   }));
   const IN = 0.5, OUT = 0.35, glow = document.getElementById("glow"), grid = document.getElementById("grid");
 
@@ -504,7 +519,7 @@
       const a = eo(seg(lt, 0, IN)), zz = i === TL.length - 1 ? 0 : eio(seg(lt, s.seconds - OUT, s.seconds));
       s.el.style.opacity = a * (1 - zz);
       s.el.style.transform = `translateX(${(1 - a) * 160 - zz * 160}px)`;
-      s.update(clamp(lt / s.seconds), lt, s.seconds);
+      s.update(clamp((lt / s.seconds) * AHEAD), lt, s.seconds);
       glow.style.background = s.glow;
       glow.style.transform = `translate(${Math.sin(t * 0.35) * 220}px, ${Math.cos(t * 0.27) * 90}px)`;
     });

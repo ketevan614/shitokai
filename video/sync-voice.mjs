@@ -11,7 +11,7 @@ import { FFMPEG } from "./tools.mjs";
 const dir = path.dirname(fileURLToPath(import.meta.url)), takes = process.argv[2];
 if (!takes) { console.error("usage: node sync-voice.mjs <takesDir>"); process.exit(1); }
 const TAIL = 0.7, MIN = 4, BUDGET = 106.5; // breath after speech; shortest scene; explainer seconds that keep the total under 2:00
-const file = path.join(dir, "timing.js");
+const file = path.join(dir, process.argv.includes("--slow") ? "timing.slow.js" : "timing.js");
 let src = fs.readFileSync(file, "utf8"), i = 0, sum = 0;
 src = src.replace(/(id: "(\w+)".*?seconds: )([\d.]+)/g, (m, head, id, old) => {
   i += 1;

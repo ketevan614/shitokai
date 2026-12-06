@@ -130,7 +130,7 @@ Edit the Georgian (left) column in place and save. Leave the English column and 
 | გამყიდველის ტექსტს იზოლირებული მოდელი ამოწმებს | Seller text = data · isolated model (Firewall) |
 | მოდელი მხოლოდ ველებს ავსებს, ფულს კოდი ითვლის | The model fills fields · code computes the money (Typed fields) |
 | კოდი წყვეტს: allow · ask user · deny | Code decides: allow · ask user · deny (Policy check) |
-| Solana მანდატი | Solana mandate (layer name) |
+| AP2 მანდატი · Solana | AP2 mandate · Solana (layer name) |
 | ლიმიტს სმარტ კონტრაქტი იცავს | The smart contract guards the limit |
 | ყველა გადაწყვეტილება ჯაჭვშია ჩაწერილი | Every decision is written into the chain (Audit hash chain) |
 | დაბლოკილია | Blocked (status) |
