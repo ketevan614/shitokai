@@ -302,6 +302,9 @@ class BidAction:
     reason: str = ""
 
 
+OUTBID_COUNT_FROM_SHARE = 0.7  # walkAwayAfterOutbids counts only above this share of the max bid
+
+
 def plan_bid(personality: Personality, state: LotState, max_bid: int) -> BidAction:
     """What this personality does on this lot right now. Never returns more than `max_bid`."""
     p = personality.params
@@ -312,7 +315,10 @@ def plan_bid(personality: Personality, state: LotState, max_bid: int) -> BidActi
     next_min = state.current_bid + state.increment
     if next_min > max_bid:
         return BidAction("walk_away", reason="PRICE_ABOVE_CAP")
-    if p.walkAwayAfterOutbids and state.outbid_count >= p.walkAwayAfterOutbids:
+    # Giving up on the count of outbids applies to a bidding war near our limit. Far below it a
+    # rival raising by the minimum step is normal, and leaving there throws away a good car.
+    if (p.walkAwayAfterOutbids and state.outbid_count >= p.walkAwayAfterOutbids
+            and next_min > OUTBID_COUNT_FROM_SHARE * max_bid):
         return BidAction("walk_away", reason="TOO_MANY_OUTBIDS")
 
     if not state.has_bid:  # entry timing; once in, answering an outbid is immediate

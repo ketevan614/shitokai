@@ -66,6 +66,9 @@ class Tracked(BaseModel):
     lastReason: str = ""
     firstSeenSecondsLeft: float = 0.0
     bidId: str | None = None
+    # Ask-codes the user approved for this listing. They cover the automatic bids up to maxBidUsd,
+    # so one yes is enough and the same question is not repeated before every raise.
+    approved: list[str] = []
 
 
 class OrderRow(BaseModel):
@@ -380,6 +383,7 @@ class Engine:
         t.status, t.ourBidUsd, t.currentBidUsd, t.bidId = "leading", bid.amountUsd, bid.lot.currentBidUsd, bid.bidId
         t.authorizedUsd = gate["authorizedUsd"]
         t.maxBidUsd = max(t.maxBidUsd, bid_usd)
+        t.approved = sorted(set(t.approved) | set(approved))
         self.log("agent", "bid.placed", {"lotId": lot_id, "bidUsd": bid_usd, "bidId": bid.bidId,
                                          "personality": t.personalityId})
         self.emit("bid", {"lotId": lot_id, "amountUsd": bid_usd})
@@ -425,6 +429,12 @@ class Engine:
             t = self._tracked(lot_id, restart=True)
             t.currentBidUsd, t.endsAt = a.lot.currentBidUsd, a.lot.endsAt
             t.maxBidUsd = cap
+            t.approved = sorted(approved)
+            if a.lot.status != "open" or self.ends_in.get(lot_id, 1.0) <= 0:
+                # Closed since it was ranked: reserve nothing on-chain for an auction that is over.
+                t.status, t.lastReason = "lost", "LOT_CLOSED"
+                results.append({"lotId": lot_id, "verdict": "deny", "reasons": ["LOT_CLOSED"]})
+                continue
             if a.blocked or cap < a.lot.currentBidUsd + a.lot.minIncrementUsd:
                 t.status = "blocked" if a.blocked else "walked_away"
                 t.lastReason = (a.blockReasons or ["PRICE_ABOVE_CAP"])[0]
@@ -480,7 +490,10 @@ class Engine:
         t.currentBidUsd, t.endsAt = d.currentBidUsd, d.endsAt
         we_lead = bool(d.bidHistory) and d.bidHistory[0].mine
         if d.status != "open" or d.endsInMs <= 0:
-            return  # the lot.won / lot.lost event decides the outcome
+            if not t.ourBidUsd and t.status == "watching":  # closed before we ever bid: no event will come
+                t.status, t.lastReason = "lost", "CLOSED_BEFORE_BID"
+                await self._refill()
+            return  # otherwise the lot.won / lot.lost event decides the outcome
         t.status = "leading" if we_lead else ("outbid" if t.ourBidUsd else "watching")
         state = strategy.LotState(seconds_left=d.endsInMs / 1000, first_seen_seconds_left=t.firstSeenSecondsLeft,
                                   current_bid=d.currentBidUsd, increment=d.minNextBidUsd - d.currentBidUsd or d.minIncrementUsd,
@@ -488,7 +501,7 @@ class Engine:
         action = strategy.plan_bid(self.store.get(t.personalityId), state, t.maxBidUsd)
         t.lastReason = action.reason
         if action.kind == "bid":
-            result = await self.propose_bid(t.lotId, action.amount, kind="track")
+            result = await self.propose_bid(t.lotId, action.amount, frozenset(t.approved), kind="track")
             if result["verdict"] not in ("allow", "ask_user"):
                 t.lastReason = (result.get("reasons") or ["REJECTED"])[0]
                 if result["verdict"] in ("deny", "chain_rejected"):
@@ -549,8 +562,9 @@ class Engine:
             self.emit("won", {"lotId": lot_id})
             await self.settle(data["orderId"])
         elif event.type == "lot.lost" and t:
-            t.status, t.authorizedUsd = "lost", 0
-            t.lastReason = data.get("reason", "OUTBID")
+            t.authorizedUsd = 0
+            if t.status != "walked_away":  # we left on purpose: keep that and its reason on screen
+                t.status, t.lastReason = "lost", data.get("reason", "OUTBID")
             self.emit("lost", {"lotId": lot_id})
             self.say(f"{t.title} ({lot_id}) სხვამ მოიგო {fmt_usd(data.get('finalPriceUsd', 0))}-ად. მანდატზე დარეზერვებული თანხა გათავისუფლდა.")
             await self._refill()

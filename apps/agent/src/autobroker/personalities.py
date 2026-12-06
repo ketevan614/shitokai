@@ -115,7 +115,7 @@ PARAMS_SCHEMA = {
         "minMarginGel": {"type": "integer", "description": "Minimum profit or saving in GEL (whole lari)"},
         "minConfidence": {"type": "string", "enum": ["high", "medium", "low"]},
         "maxConcurrentLots": {"type": "integer", "description": "1..10"},
-        "walkAwayAfterOutbids": {"type": "integer", "description": "0 = never give up on count alone"},
+        "walkAwayAfterOutbids": {"type": "integer", "description": "0 = never give up on count alone; applies once the price is in the top 30% of the max bid"},
     },
     "required": ["name", "descriptionKa", "maxBidFractionOfCeiling", "entryTiming", "lastSecondsWindow",
                  "incrementStyle", "jumpFraction", "minMarginGel", "minConfidence", "maxConcurrentLots",
