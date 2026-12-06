@@ -1,4 +1,4 @@
-# AutoBroker AI
+# ShitokAI
 
 **An AI agent that buys cars at auction for you, in Georgian, and can only spend what you signed
 for on Solana.**
@@ -6,17 +6,16 @@ for on Solana.**
 > "The AI can be fooled. The chain can't." The agent decides what to buy; an on-chain mandate it
 > cannot change decides whether money may move.
 
-Built at the GAIA National AI Hackathon 2026 ("Agentic Payments and AI E-commerce"), Solana Track.
-Sandbox only: Solana devnet, our own test USDC and a TBC Checkout emulator. No real money, cards or production keys.
+
 
 ## The problem
 
-Georgians buy many of their cars damaged at US auctions and ship them through Poti. A buyer has
+Georgians buy many of their cars damaged at US auctions and ship them through sea. A buyer has
 to trust a broker with both the money and the judgement: what a car really costs once it is
 shipped, cleared through customs and repaired, and how high to bid. Brokers can overbid, and an
 AI broker can be talked into it by a malicious listing.
 
-## What AutoBroker does
+## What ShitokAI does
 
 1. You chat in Georgian: "მიპოვე Prius 20,000 ლარამდე" ("find me a Prius under 20,000 GEL").
 2. You sign a **mandate on Solana**: total budget, maximum per car, number of cars, expiry.
@@ -86,7 +85,7 @@ recorded the spend against the mandate.
 
 We implement the AP2 idea ourselves; we don't use an AP2 SDK.
 
-| AP2 | AutoBroker |
+| AP2 | ShitokAI |
 |---|---|
 | Intent mandate | `Mandate` account, created by a transaction the user signs |
 | Cart mandate | `BidAuth` account: one lot, one maximum, signed by the agent key |

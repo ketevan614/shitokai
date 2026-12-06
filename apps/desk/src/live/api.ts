@@ -24,8 +24,11 @@ async function http<T>(method: string, path: string, body?: unknown): Promise<T>
   let json: any = null;
   try { json = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
   if (!res.ok) {
-    // The Vite proxy answers 5xx without our error envelope when the agent is down.
-    if (!json?.error && res.status >= 500) throw new ApiError("UNREACHABLE", "აგენტის სერვისი მიუწვდომელია (პორტი 4100)", res.status);
+    // The Vite proxy answers 5xx (and sometimes 404 with Content-Length: 0) when
+    // the agent is down; the real API always sends a JSON { error } envelope.
+    if (!json?.error && (res.status >= 500 || (res.status === 404 && !text))) {
+      throw new ApiError("UNREACHABLE", "აგენტის სერვისი მიუწვდომელია (პორტი 4100)", res.status);
+    }
     throw new ApiError(json?.error?.code ?? "HTTP_" + res.status, json?.error?.message ?? `შეცდომა ${res.status}`, res.status);
   }
   return json as T;

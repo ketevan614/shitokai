@@ -1,5 +1,5 @@
 /* ============================================================
-   AutoBroker Desk — dark, minimal, game-style accents.
+   ShitokAI Desk — dark, minimal, game-style accents.
    Two pages: Chat (with character selector + create) and Lots
    (priority bidding list + paged catalogue).  Drag car cards
    from the catalogue onto the Priority tab to queue them.
@@ -135,6 +135,128 @@ input, textarea, select { font: inherit; color: inherit; background: none; borde
   gap: 16px;
   flex-wrap: wrap;
 }
+.head-tools { display: inline-flex; align-items: center; gap: 10px; }
+
+/* ---------------- history button + panel ---------------- */
+.history-btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 8px 14px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  color: var(--ink-soft);
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 150ms;
+}
+.history-btn:hover { color: var(--ink); background: var(--card-hover); border-color: var(--border-strong); }
+.history-scrim {
+  position: fixed; inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(2px);
+  z-index: 40;
+  animation: fade-in 180ms ease-out;
+}
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+.history-panel {
+  position: fixed; top: 0; right: 0; bottom: 0;
+  width: min(380px, 92vw);
+  background: var(--bg-sunk);
+  border-left: 1px solid var(--border);
+  box-shadow: -20px 0 40px rgba(0, 0, 0, 0.5);
+  z-index: 50;
+  display: flex; flex-direction: column;
+  animation: slide-in 220ms cubic-bezier(.2,.9,.3,1);
+}
+@keyframes slide-in { from { transform: translateX(16px); opacity: 0; } to { transform: none; opacity: 1; } }
+.history-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 15px;
+  color: var(--ink);
+}
+.history-head .icon-btn {
+  display: grid; place-items: center;
+  width: 32px; height: 32px;
+  border-radius: 999px;
+  background: transparent;
+  border: 0;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+.history-head .icon-btn:hover { background: var(--card); color: var(--ink); }
+.history-new {
+  display: inline-flex; align-items: center; gap: 8px;
+  margin: 14px 16px 10px;
+  padding: 10px 14px;
+  background: var(--hi);
+  color: var(--hi-ink);
+  border: 0;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter 150ms;
+}
+.history-new:hover { filter: brightness(1.08); }
+.history-empty {
+  padding: 40px 20px;
+  text-align: center;
+  color: var(--ink-faint);
+  font-size: 13px;
+}
+.history-list { list-style: none; margin: 0; padding: 4px 8px 20px; overflow-y: auto; }
+.history-item {
+  display: flex; align-items: stretch;
+  border-radius: 10px;
+  margin-bottom: 2px;
+  transition: background 120ms;
+}
+.history-item:hover { background: var(--card); }
+.history-item.on { background: var(--card-raised); }
+.history-open {
+  flex: 1;
+  display: flex; flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 12px;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  min-width: 0;
+}
+.history-preview {
+  font-size: 13.5px;
+  color: var(--ink);
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  max-width: 100%;
+}
+.history-item.on .history-preview { font-weight: 600; }
+.history-time {
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+.history-del {
+  display: grid; place-items: center;
+  width: 32px;
+  background: transparent;
+  border: 0;
+  color: var(--ink-faint);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms, color 120ms;
+}
+.history-item:hover .history-del { opacity: 1; }
+.history-del:hover { color: var(--ink); }
 
 /* ---------------- mandate chip (interactive) ---------------- */
 .mandate-wrap { position: relative; }
@@ -1092,6 +1214,49 @@ input, textarea, select { font: inherit; color: inherit; background: none; borde
   border-radius: 10px;
   margin-top: 2px;
 }
+.cand-verdict.has-action { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.verdict-retry {
+  flex-shrink: 0;
+  padding: 7px 14px;
+  border-radius: 8px;
+  background: var(--hi);
+  color: var(--hi-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+.verdict-retry:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* Asked before a start that would chase more cars than the request wants. */
+.start-confirm {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 10px;
+  flex: 1 1 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--warn);
+  border-radius: 10px;
+  background: rgba(217, 180, 110, 0.10);
+  font-size: 12.5px; line-height: 1.5;
+  color: var(--ink);
+}
+.start-confirm > span { flex: 1 1 260px; }
+.cand-verdict.has-action { flex-wrap: wrap; }
+.cand-verdict.has-action .verdict-text { flex: 1 1 240px; min-width: 0; }
+
+/* Stop bidding: the one destructive action on a live lot, so it reads as one at a glance. */
+.btn-stop {
+  display: inline-flex; align-items: center; gap: 8px;
+  flex-shrink: 0;
+  padding: 9px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--bad);
+  background: rgba(212, 123, 109, 0.14);
+  color: var(--bad);
+  font-size: 13px;
+  font-weight: 600;
+  transition: background 120ms, color 120ms;
+}
+.btn-stop:hover:not(:disabled) { background: var(--bad); color: var(--hi-ink); }
+.btn-stop:disabled { opacity: 0.5; cursor: wait; }
+.btn-stop.compact { padding: 7px 12px; font-size: 12px; }
 
 /* Worker badge: sits on the bottom-right of the car photo, big enough to see
    at a glance which agent is handling this lot.  Gains a slow rotating halo
@@ -1245,11 +1410,27 @@ input, textarea, select { font: inherit; color: inherit; background: none; borde
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
+.cat-money .landed-num {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink-soft);
+  letter-spacing: -0.01em;
+  margin-top: 6px;
+  cursor: help;
+}
+.cat-money .landed-lbl {
+  font-size: 9.5px;
+  color: var(--ink-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  cursor: help;
+}
 .cat-money .cat-time {
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--ink-soft);
-  margin-top: 4px;
+  margin-top: 6px;
 }
 .cat-add {
   display: inline-flex; align-items: center; gap: 8px;

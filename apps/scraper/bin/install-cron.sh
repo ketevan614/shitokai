@@ -5,5 +5,5 @@ LINE="0 10 * * * $JOB"
 if crontab -l 2>/dev/null | grep -qF "$JOB"; then
   echo "already installed:"; crontab -l | grep -F "$JOB"; exit 0
 fi
-{ crontab -l 2>/dev/null; echo "# AutoBroker: daily knowledge-base refresh"; echo "$LINE"; } | crontab -
+{ crontab -l 2>/dev/null; echo "# ShitokAI: daily knowledge-base refresh"; echo "$LINE"; } | crontab -
 echo "installed: $LINE"

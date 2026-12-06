@@ -9,7 +9,7 @@ import { CarArt } from "./components/CarArt";
 import {
   IconChat, IconCatalogue, IconClose, IconSend, IconCheck,
 } from "./components/icons";
-import { useAutoBroker, type Live } from "./live/useAutoBroker";
+import { useAutoBroker, type Live, type SessionEntry } from "./live/useAutoBroker";
 import { fxOf, paramsFromStats, toDeskLot } from "./live/adapt";
 import { label } from "./live/labels";
 import type { LotAssessment, MandateInput, Opportunity, OrderRow, Pending, Tracked } from "./live/types";
@@ -23,6 +23,26 @@ type LotsTab = "candidates" | "catalogue";
 // the Georgian user thinks in GEL, so amounts are converted at render time with the agent's rate.
 const fmtGEL = (n: number) => `${Math.round(n).toLocaleString()} ₾`;
 const tetri = (t: number) => fmtGEL(t / 100);
+
+// Rough landed-cost estimate in GEL: bid + US auction fee (15%) + ocean + Georgian customs (30%)
+// + a damage-based repair reserve.  Deliberately conservative — the real quote comes from the agent;
+// this exists only so the catalogue card does not look cheaper than the lot really is.
+const REPAIR_GEL: Record<Lot["damage"], number> = {
+  minor:      2500,
+  hail:       4000,
+  rear:       5000,
+  side_l:     5000,
+  side_r:     5000,
+  front:      6000,
+  mechanical: 8000,
+  rollover:  14000,
+};
+const TRANSPORT_GEL = 4000;  // ~$1,500 ocean + inland
+function estimatedLandedGel(lot: Lot, fx: number): number {
+  const bidGel = lot.bid * fx;
+  const beforeCustoms = bidGel * 1.15 + TRANSPORT_GEL;
+  return Math.round(beforeCustoms * 1.30 + REPAIR_GEL[lot.damage]);
+}
 
 const T = {
   chat:        "ჩატი",
@@ -44,6 +64,8 @@ const T = {
   remove:      "მოცილება",
   thinks:      "ფიქრობს",
   bidMarket:   "ბაზრის ფსონი",
+  landedEst:   "სრული ხარჯი (სავარაუდო)",
+  landedHelp:  "მოიცავს: ყიდვას, ამერიკის აუქციონის საკომისიოს, ოკეანეს ტრანსპორტირებას, ქართულ განბაჟებას და სავარაუდო შეკეთებას.",
   bidOurs:     "ჩვენი ფსონი",
   bidNone:     "ფსონი არ არის",
   bidCeiling:  "ჩვენი მაქსიმუმი",
@@ -65,6 +87,11 @@ const T = {
   prev:        "წინა",
   next:        "შემდეგი",
   page:        "გვერდი",
+  history:     "ისტორია",
+  newChat:     "ახალი ჩატი",
+  emptyChat:   "ცარიელი ჩატი",
+  deleteChat:  "წაშლა",
+  historyEmpty:"ჯერ ჩატები არ გაქვთ",
 };
 
 /** The id a strategy has in the agent backend. */
@@ -103,10 +130,31 @@ export default function App() {
     return ids;
   }, [state, considered, hidden]);
 
+  // Every candidate is assessed without being asked, one at a time: an assessment places no bid
+  // and needs no mandate. A lot is tried once per chat and agent (switching the agent clears the
+  // assessments); its row keeps a manual button if that fails.
+  const assessTried = useRef<Set<string>>(new Set());
+  const assessing = useRef(false);
+  const [assessRound, setAssessRound] = useState(0);
+  useEffect(() => {
+    const sid = live.sessionId;
+    if (!state || !sid || assessing.current) return;
+    const key = (id: string) => `${sid}:${state.personalityId}:${id}`;
+    const next = candidates.find((id) => !state.assessments[id] && !assessTried.current.has(key(id))
+      && live.lots.some((l) => l.lotId === id));
+    if (!next) return;
+    assessTried.current.add(key(next));
+    assessing.current = true;
+    live.assessQuiet(next).finally(() => { assessing.current = false; setAssessRound((n) => n + 1); });
+  }, [state, candidates, live.sessionId, live.lots, assessRound]); // eslint-disable-line react-hooks/exhaustive-deps
+
   async function addCandidate(id: string) {
     setHidden((h) => h.filter((x) => x !== id));
     setConsidered((p) => (p.includes(id) ? p : [...p, id]));
-    if (state?.mandate && !state.mandate.revoked) await live.track(id); else await live.assess(id);
+    // Adding a lot starts bidding only while the request still has room for another car. Past
+    // that it is assessed and waits for an explicit start on its row, which asks first.
+    const { wanted, taken } = carsInPlay(state, id);
+    if (state?.mandate && !state.mandate.revoked && taken < wanted) await live.track(id); else await live.assess(id);
   }
   async function removeCandidate(id: string) {
     const t = state?.tracked.find((x) => x.lotId === id);
@@ -130,13 +178,13 @@ export default function App() {
       <main className="main">
         {live.offline && <div className="live-banner">აგენტის სერვისი არ პასუხობს (პორტი 4100). ვცდილობ თავიდან დაკავშირებას…</div>}
         {page === "chat" && (
-          <ChatPage live={live} agent={agent} mandate={mandate} onOpenPicker={() => setPicker("pick")} onGotoLots={() => setPage("lots")} />
+          <ChatPage live={live} agent={agent} agents={agents} mandate={mandate} onOpenPicker={() => setPicker("pick")} onGotoLots={() => setPage("lots")} />
         )}
         {page === "lots" && (
           <LotsPage
             tab={lotsTab} setTab={setLotsTab}
             live={live} fx={fx} lots={lots}
-            agent={agent}
+            agent={agent} agents={agents}
             mandate={mandate}
             candidates={candidates}
             onAdd={addCandidate} onRemove={removeCandidate}
@@ -324,15 +372,42 @@ function Md({ text }: { text: string }) {
   return <>{out}</>;
 }
 
-function ChatPage({ live, agent, mandate, onOpenPicker, onGotoLots }: {
-  live: Live; agent: Agent; mandate: MandateProps; onOpenPicker: () => void; onGotoLots: () => void;
+function ChatPage({ live, agent, agents, mandate, onOpenPicker, onGotoLots }: {
+  live: Live; agent: Agent; agents: Agent[]; mandate: MandateProps; onOpenPicker: () => void; onGotoLots: () => void;
 }) {
   const [text, setText] = useState("");
+  const [showHistory, setShowHistory] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const messages = live.state?.messages ?? [];
   const pending = live.state?.pending ?? null;
   // The server may already list our message while the agent is still answering: don't show it twice.
   const sending = live.sending && !(messages.length && messages[messages.length - 1].role === "user" && messages[messages.length - 1].text === live.sending) ? live.sending : null;
+
+  // Message authorship: tag each assistant message with the personality active at the time,
+  // so switching strategies later does not retroactively re-skin old replies with the new
+  // agent's face. Persisted per session in localStorage.
+  const authorKey = `autobroker:msg-authors:v1:${live.sessionId ?? ""}`;
+  const [msgAuthors, setMsgAuthors] = useState<Record<string, string>>(() => {
+    try { return JSON.parse(localStorage.getItem(authorKey) || "{}"); } catch { return {}; }
+  });
+  useEffect(() => {
+    try { setMsgAuthors(JSON.parse(localStorage.getItem(authorKey) || "{}")); } catch { setMsgAuthors({}); }
+  }, [authorKey]);
+  useEffect(() => {
+    const activePid = live.state?.personalityId ?? pidOf(agent);
+    let changed = false;
+    const next = { ...msgAuthors };
+    for (const m of messages) {
+      if (m.role === "assistant" && !next[m.at]) { next[m.at] = activePid; changed = true; }
+    }
+    if (changed) {
+      setMsgAuthors(next);
+      try { localStorage.setItem(authorKey, JSON.stringify(next)); } catch { /* ignore */ }
+    }
+  }, [messages, live.state?.personalityId, agent, msgAuthors, authorKey]);
+
+  const findAgentByPid = (pid: string | undefined): Agent =>
+    (pid && agents.find((a) => pidOf(a) === pid)) || agent;
 
   const [waited, setWaited] = useState(0);
   useEffect(() => {
@@ -348,10 +423,10 @@ function ChatPage({ live, agent, mandate, onOpenPicker, onGotoLots }: {
     live.chat(body);
   }
 
-  const agentLine = (at: string) => (
+  const agentLine = (who: Agent, at: string) => (
     <div className="who-line">
-      <strong>{agent.name}</strong>
-      <span className="role-tag">{agent.role}</span>
+      <strong>{who.name}</strong>
+      <span className="role-tag">{who.role}</span>
       <span className="time">{at}</span>
     </div>
   );
@@ -360,15 +435,32 @@ function ChatPage({ live, agent, mandate, onOpenPicker, onGotoLots }: {
     <div className="page chat-page">
       <header className="page-head">
         <AgentBadge agent={agent} onChange={onOpenPicker} />
-        <MandateChip mandate={mandate} />
+        <div className="head-tools">
+          <button className="history-btn" onClick={() => setShowHistory((v) => !v)} title={T.history}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <span>{T.history}</span>
+          </button>
+          <MandateChip mandate={mandate} />
+        </div>
       </header>
+
+      {showHistory && (
+        <HistoryPanel
+          sessions={live.sessions}
+          current={live.sessionId}
+          onOpen={async (id) => { setShowHistory(false); await live.switchSession(id); }}
+          onNew={async () => { setShowHistory(false); await live.newSession(); }}
+          onDelete={async (id) => { await live.deleteSession(id); }}
+          onClose={() => setShowHistory(false)}
+        />
+      )}
 
       <div className="chat-wrap">
         <div className="chat-rail">
           <div className="msg agent">
             <div className="msg-avatar"><Bidder id={agent.bidder} size={36} /></div>
             <div className="who">
-              {agentLine("")}
+              {agentLine(agent, "")}
               <div className="text">{agent.name} ვარ. {agent.tagline} რა მანქანა მოვძებნო?</div>
               {messages.length === 0 && !sending && (
                 <div className="suggest">
@@ -377,17 +469,20 @@ function ChatPage({ live, agent, mandate, onOpenPicker, onGotoLots }: {
               )}
             </div>
           </div>
-          {messages.map((m, i) => (
-            <div key={i} className={"msg " + (m.role === "user" ? "user" : "agent")}>
-              {m.role === "assistant"
-                ? <div className="msg-avatar"><Bidder id={agent.bidder} size={36} /></div>
-                : <div className="me-dot">კ</div>}
-              <div className="who">
-                {m.role === "assistant" && agentLine(hhmm(m.at))}
-                <div className="text">{m.role === "assistant" ? <Md text={m.text} /> : m.text}</div>
+          {messages.map((m, i) => {
+            const who = m.role === "assistant" ? findAgentByPid(msgAuthors[m.at]) : agent;
+            return (
+              <div key={i} className={"msg " + (m.role === "user" ? "user" : "agent")}>
+                {m.role === "assistant"
+                  ? <div className="msg-avatar"><Bidder id={who.bidder} size={36} /></div>
+                  : <div className="me-dot">კ</div>}
+                <div className="who">
+                  {m.role === "assistant" && agentLine(who, hhmm(m.at))}
+                  <div className="text">{m.role === "assistant" ? <Md text={m.text} /> : m.text}</div>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
           {sending && (
             <div className="msg user"><div className="me-dot">კ</div><div className="who"><div className="text">{sending}</div></div></div>
           )}
@@ -430,6 +525,56 @@ function ChatPage({ live, agent, mandate, onOpenPicker, onGotoLots }: {
 }
 
 /** The agent stops and asks before a bid that needs the user's consent (over a limit, low confidence). */
+/* ============================ history panel =========================== */
+
+function relTime(iso: string): string {
+  const d = new Date(iso).getTime();
+  if (!d) return "";
+  const diff = Math.max(0, (Date.now() - d) / 1000);
+  if (diff < 60)     return "ახლახან";
+  if (diff < 3600)   return `${Math.floor(diff / 60)} წთ-ის წინ`;
+  if (diff < 86400)  return `${Math.floor(diff / 3600)} სთ-ის წინ`;
+  if (diff < 604800) return `${Math.floor(diff / 86400)} დღის წინ`;
+  return new Date(iso).toLocaleDateString("ka-GE");
+}
+
+function HistoryPanel({ sessions, current, onOpen, onNew, onDelete, onClose }: {
+  sessions: SessionEntry[]; current: string | null;
+  onOpen: (id: string) => void; onNew: () => void; onDelete: (id: string) => void; onClose: () => void;
+}) {
+  const sorted = [...sessions].sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
+  return (
+    <>
+      <div className="history-scrim" onClick={onClose} />
+      <aside className="history-panel" role="dialog" aria-label="ჩატების ისტორია">
+        <header className="history-head">
+          <strong>{T.history}</strong>
+          <button className="icon-btn" onClick={onClose} aria-label={T.close}><IconClose /></button>
+        </header>
+        <button className="history-new" onClick={onNew}>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M8 3v10M3 8h10"/></svg>
+          <span>{T.newChat}</span>
+        </button>
+        {sorted.length === 0
+          ? <div className="history-empty">{T.historyEmpty}</div>
+          : <ul className="history-list">
+              {sorted.map((s) => (
+                <li key={s.id} className={"history-item" + (s.id === current ? " on" : "")}>
+                  <button className="history-open" onClick={() => onOpen(s.id)} title={s.id}>
+                    <div className="history-preview">{s.preview || T.emptyChat}</div>
+                    <div className="history-time">{relTime(s.lastSeenAt)}</div>
+                  </button>
+                  <button className="history-del" onClick={() => onDelete(s.id)} aria-label={T.deleteChat} title={T.deleteChat}>
+                    <IconClose />
+                  </button>
+                </li>
+              ))}
+            </ul>}
+      </aside>
+    </>
+  );
+}
+
 function ApprovalCard({ p, busy, onAnswer }: { p: Pending; busy: boolean; onAnswer: (c: "approve" | "decline") => void }) {
   const c = p.decision?.cost;
   return (
@@ -652,11 +797,11 @@ function StatSlider({ label, value, onChange }: { label: string; value: number; 
 /* ================================ LOTS ================================ */
 
 function LotsPage({
-  tab, setTab, live, fx, lots, agent, mandate, candidates, onAdd, onRemove,
+  tab, setTab, live, fx, lots, agent, agents, mandate, candidates, onAdd, onRemove,
 }: {
   tab: LotsTab; setTab: (t: LotsTab) => void;
   live: Live; fx: number; lots: Lot[];
-  agent: Agent;
+  agent: Agent; agents: Agent[];
   mandate: MandateProps;
   candidates: string[];
   onAdd: (id: string) => void; onRemove: (id: string) => void;
@@ -693,7 +838,7 @@ function LotsPage({
       </header>
 
       {tab === "candidates"
-        ? <CandidatesList live={live} fx={fx} lots={lots} agent={agent} candidates={candidates} onRemove={onRemove} />
+        ? <CandidatesList live={live} fx={fx} lots={lots} agent={agent} agents={agents} candidates={candidates} onRemove={onRemove} />
         : <Catalogue live={live} fx={fx} lots={lots} candidates={candidates} onAdd={onAdd} onRemove={onRemove} />}
     </div>
   );
@@ -721,6 +866,47 @@ const STATUS_PILL: Record<LotStatus, string> = {
   walked_away: "გამოვტოვე",
   blocked:  "დაბლოკილია",
 };
+
+/** Cars the request asks for, and lots already in the agent's hands (bidding, asked about, or won).
+ *  The agent keeps to this count when it picks lots itself, but not when a lot is started by hand. */
+function carsInPlay(state: Live["state"], exceptLotId?: string): { wanted: number; taken: number } {
+  const maxLots = state?.mandate?.maxLots ?? 1;
+  const wanted = Math.max(1, state?.intent ? Math.min(state.intent.quantity, maxLots) : maxLots);
+  const taken = (state?.tracked ?? []).filter((t) => t.lotId !== exceptLotId
+    && (ACTIVE.includes(t.status) || t.status === "needs_approval" || t.status === "won")).length;
+  return { wanted, taken };
+}
+
+/** Starts bidding on one lot. When the request's car count is already covered it asks first. */
+function StartButton({ live, lotId, className, text }: { live: Live; lotId: string; className: string; text: string }) {
+  const [asking, setAsking] = useState(false);
+  const state = live.state;
+  const hasMandate = !!state?.mandate && !state.mandate.revoked;
+  const busy = live.busy === "lot:" + lotId;
+  const { wanted, taken } = carsInPlay(state, lotId);
+  if (asking) {
+    return (
+      <div className="start-confirm" role="alertdialog">
+        <span>
+          თქვენ {wanted === 1 ? "ერთი მანქანა" : `${wanted} მანქანა`} ითხოვეთ და {taken} ლოტი უკვე ჩემთანაა: ვდებ ფსონს ან მოგებული მაქვს.
+          თუ ამასაც დავიწყებ, შეიძლება ყველა მოვიგო და ყველას გადახდა მოგიწევთ.
+        </span>
+        <button className="btn-ghost" onClick={() => setAsking(false)}>გაუქმება</button>
+        <button className="btn-primary" onClick={() => { setAsking(false); live.track(lotId); }}>მაინც დაწყება</button>
+      </div>
+    );
+  }
+  return (
+    <button
+      className={className}
+      disabled={busy || !hasMandate}
+      title={hasMandate ? "" : "ჯერ მანდატი შექმენით"}
+      onClick={() => (taken >= wanted ? setAsking(true) : live.track(lotId))}
+    >
+      {busy ? "მიმდინარეობს…" : hasMandate ? text : "ფსონისთვის საჭიროა მანდატი"}
+    </button>
+  );
+}
 
 function statusOf(t: Tracked | undefined): LotStatus {
   if (!t) return "watching";
@@ -757,8 +943,8 @@ function judgementOf(r: Row): string {
   return "ჯერ არ შემიფასებია.";
 }
 
-function CandidatesList({ live, fx, lots, agent, candidates, onRemove }: {
-  live: Live; fx: number; lots: Lot[]; agent: Agent; candidates: string[]; onRemove: (id: string) => void;
+function CandidatesList({ live, fx, lots, agent, agents, candidates, onRemove }: {
+  live: Live; fx: number; lots: Lot[]; agent: Agent; agents: Agent[]; candidates: string[]; onRemove: (id: string) => void;
 }) {
   const state = live.state;
   const rank: Record<LotStatus, number> = {
@@ -800,9 +986,19 @@ function CandidatesList({ live, fx, lots, agent, candidates, onRemove }: {
     <div className="candidates-list">
       {rows.map((r, i) => {
         const { lot, t } = r;
+        // A lot keeps the agent it was started with, even after another one is selected for the chat.
+        const who = (t && agents.find((x) => pidOf(x) === t.personalityId)) || agent;
         const isOpen = expanded.has(r.id);
-        const working = r.status === "leading" || r.status === "bidding" || r.status === "tracking";
-        const ceiling = t?.maxBidUsd || r.o?.maxBidUsd || r.a?.safeCeilingUsd || 0;
+        // The auction is over but its result has not reached this chat yet: no longer "leading".
+        const awaiting = !!t && ACTIVE.includes(t.status) && lot.endsInSec <= 0;
+        const working = !awaiting && (r.status === "leading" || r.status === "bidding" || r.status === "tracking");
+        // The agent does not come back to a lot it walked away from, so a row can keep an old
+        // refusal after the budget or the price changed. If the latest assessment leaves room
+        // above the market, say so and offer the retry instead of the frozen maximum.
+        const retryable = !!t && t.status === "walked_away" && t.lastReason === "PRICE_ABOVE_CAP"
+          && !!r.a && !r.a.blocked && lot.endsInSec > 0
+          && r.a.safeCeilingUsd >= (lot.bid + lot.minIncrement) * 100;
+        const ceiling = retryable ? r.a!.safeCeilingUsd : (t?.maxBidUsd || r.o?.maxBidUsd || r.a?.safeCeilingUsd || 0);
         const market = t && lot.endsInSec <= 0 ? t.currentBidUsd / 100 : lot.bid;
         return (
           <article
@@ -816,8 +1012,8 @@ function CandidatesList({ live, fx, lots, agent, candidates, onRemove }: {
                 {lot.photo
                   ? <img src={lot.photo} alt={`${lot.make} ${lot.model}`} />
                   : <CarArt body={bodyKey(lot)} width={140} height={100} />}
-                <div className={"cand-worker" + (working ? " is-working" : "")} title={`${agent.name} ${T.thinks}`}>
-                  <Bidder id={agent.bidder} size={44} />
+                <div className={"cand-worker" + (working ? " is-working" : "")} title={`${who.name} ${T.thinks}`}>
+                  <Bidder id={who.bidder} size={44} />
                 </div>
               </div>
 
@@ -825,15 +1021,20 @@ function CandidatesList({ live, fx, lots, agent, candidates, onRemove }: {
                 <div className="cand-title">
                   <strong>{lot.make} {lot.model}</strong>
                   <span className="yr">{lot.year}</span>
-                  <span className={"worker-status s-" + r.status}>{STATUS_PILL[r.status]}</span>
+                  <span className={"worker-status s-" + (awaiting ? "tracking" : r.status)}>{awaiting ? "დაიხურა, შედეგს ველი" : STATUS_PILL[r.status]}</span>
                 </div>
                 <div className="cand-meta">
                   {lot.damageLabel} · {(lot.km / 1000).toFixed(0)}k კმ · {lot.location}
                 </div>
-                <div className="cand-verdict">
+                <div className={"cand-verdict" + (retryable ? " has-action" : "")}>
                   <div className="verdict-text">
-                    <strong>{agent.name}</strong> {T.thinks}: {judgementOf(r)}
+                    <strong>{who.name}</strong> {T.thinks}: {awaiting
+                      ? "აუქციონი დაიხურა, როცა ბოლო ფსონი ჩემი იყო. საბოლოო შედეგი ჯერ არ მომსვლია."
+                      : retryable
+                        ? "ადრე გამოვტოვე, რადგან ფასი მაშინდელ მაქსიმუმს გასცდა. პირობები შეიცვალა და ახლა ფსონის ადგილი არის."
+                        : judgementOf(r)}
                   </div>
+                  {retryable && <StartButton live={live} lotId={r.id} className="verdict-retry" text="თავიდან ცდა" />}
                 </div>
               </div>
 
@@ -850,7 +1051,7 @@ function CandidatesList({ live, fx, lots, agent, candidates, onRemove }: {
                 </div>
                 <div className="money-row">
                   <span className="k">{T.bidCeiling}</span>
-                  <span className="v soft">{ceiling ? gelUsd(ceiling) : "—"}</span>
+                  <span className="v soft">{ceiling ? (retryable ? "~" : "") + gelUsd(ceiling) : "—"}</span>
                 </div>
               </div>
 
@@ -860,6 +1061,12 @@ function CandidatesList({ live, fx, lots, agent, candidates, onRemove }: {
               </div>
 
               <div className="cand-actions">
+                {!!t && ACTIVE.includes(t.status) && !awaiting && (
+                  <button className="btn-stop compact" disabled={live.busy === "lot:" + r.id} onClick={() => live.stop(r.id)}>
+                    <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><rect width="10" height="10" rx="2" fill="currentColor"/></svg>
+                    <span>{live.busy === "lot:" + r.id ? "მიმდინარეობს…" : "შეჩერება"}</span>
+                  </button>
+                )}
                 <button
                   className={"chev-btn" + (isOpen ? " open" : "")}
                   title={isOpen ? "დახურვა" : "ვრცლად"}
@@ -931,12 +1138,15 @@ function ReasoningPanel({ row, live, fx }: { row: Row; live: Live; fx: number })
 
         <div className="lot-actions">
           {!active && open && !a?.blocked && row.status !== "won" && (
-            <button className="btn-primary" disabled={busy || !hasMandate} onClick={() => live.track(row.id)} title={hasMandate ? "" : "ჯერ მანდატი შექმენით"}>
-              {busy ? "მიმდინარეობს…" : hasMandate ? "ფსონების დაწყება" : "ფსონისთვის საჭიროა მანდატი"}
+            <StartButton live={live} lotId={row.id} className="btn-primary" text="ფსონების დაწყება" />
+          )}
+          {active && open && (
+            <button className="btn-stop" disabled={busy} onClick={() => live.stop(row.id)}>
+              <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect width="10" height="10" rx="2" fill="currentColor"/></svg>
+              <span>{busy ? "მიმდინარეობს…" : "შეჩერება"}</span>
             </button>
           )}
-          {active && <button className="btn-ghost" disabled={busy} onClick={() => live.stop(row.id)}>{busy ? "მიმდინარეობს…" : "შეჩერება"}</button>}
-          {!a && <button className="btn-ghost" disabled={busy} onClick={() => live.assess(row.id)}>შეფასება</button>}
+          {!a && open && <button className="btn-ghost" disabled={busy} onClick={() => live.assess(row.id)}>{busy ? "ვაფასებ…" : "თავიდან შეფასება"}</button>}
         </div>
       </div>
 
@@ -1047,6 +1257,8 @@ function Catalogue({ live, fx, lots, candidates, onAdd, onRemove }: {
               <div className="cat-money">
                 <div className="bid-num">{fmtGEL(l.bid * fx)}</div>
                 <div className="bid-lbl">{T.bidMarket}</div>
+                <div className="landed-num" title={T.landedHelp}>~{fmtGEL(estimatedLandedGel(l, fx))}</div>
+                <div className="landed-lbl" title={T.landedHelp}>{T.landedEst}</div>
                 <div className="cat-time">{l.endsLabel}</div>
               </div>
               <button
