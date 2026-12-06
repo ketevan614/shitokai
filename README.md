@@ -3,9 +3,6 @@
 **An AI agent that buys a car at auction for you, in Georgian, and can only spend what you signed
 for on Solana.**
 
-> AI can be fooled. Solana's on-chain verification can't.
->
-> AI only advises · code does the math · Solana guards the money
 
 Team **SHITOKAI** · product **AutoBroker AI** · Solana devnet, test tokens only.
 
