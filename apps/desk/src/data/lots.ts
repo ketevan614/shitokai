@@ -124,14 +124,42 @@ export function bodyOf(model: string): { key: Lot["body"]; ka: Lot["bodyLabel"] 
 
 // Damaged-car photos, first Google-Images result per make+model, downloaded
 // into apps/desk/public/cars/ and normalised to 900x675 jpg.
-export const STOCK_PHOTOS: Record<string, string> = {
-  "Toyota Prius":    "/cars/toyota-prius.jpg",
-  "Toyota Camry":    "/cars/toyota-camry.jpg",
-  "Toyota Corolla":  "/cars/toyota-corolla.jpg",
-  "Toyota RAV4":     "/cars/toyota-rav4.jpg",
-  "Hyundai Elantra": "/cars/hyundai-elantra.jpg",
-  "Ford Fusion":     "/cars/ford-fusion.jpg",
+// The numbered files after the first are free-licensed photos from Wikimedia Commons, cropped to
+// the same 900x675; authors and licences are listed in public/cars/CREDITS.md.
+const series = (slug: string, count: number): string[] =>
+  [`/cars/${slug}.jpg`, ...Array.from({ length: count - 1 }, (_, i) => `/cars/${slug}-${String(i + 2).padStart(2, "0")}.jpg`)];
+
+export const STOCK_PHOTOS: Record<string, string[]> = {
+  "Toyota Prius":    series("toyota-prius", 10),
+  "Toyota Camry":    series("toyota-camry", 9),
+  "Toyota Corolla":  series("toyota-corolla", 9),
+  "Toyota RAV4":     series("toyota-rav4", 10),
+  "Hyundai Elantra": series("hyundai-elantra", 8),
+  "Ford Fusion":     series("ford-fusion", 8),
 };
+
+const PHOTO_KEY = "autobroker:lot-photos:v1";
+const photoOfLot: Record<string, string> = (() => {
+  try {
+    const v = JSON.parse(localStorage.getItem(PHOTO_KEY) || "{}");
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch { return {}; }
+})();
+
+/** The stock photo of one lot. A lot keeps the photo it first got; a new lot takes the least
+ *  used photo of its model, so two lots share one only when a model has more lots than photos. */
+export function stockPhotoFor(lotId: string, make: string, model: string): string | null {
+  const pool = STOCK_PHOTOS[`${make} ${model}`];
+  if (!pool?.length) return null;
+  const kept = photoOfLot[lotId];
+  if (kept && pool.includes(kept)) return kept;
+  const taken = Object.values(photoOfLot);
+  const uses = (p: string) => taken.filter((x) => x === p).length;
+  const pick = pool.reduce((best, p) => (uses(p) < uses(best) ? p : best));
+  photoOfLot[lotId] = pick;
+  try { localStorage.setItem(PHOTO_KEY, JSON.stringify(photoOfLot)); } catch { /* ignore */ }
+  return pick;
+}
 
 export function humanizeEnds(sec: number): string {
   if (sec < 60)       return `${sec} წმ`;
@@ -146,7 +174,7 @@ function adapt(s: Seed): Lot {
   const fuel = FUEL_MAP[s.fuel.toLowerCase()] ?? FUEL_MAP.petrol;
   const dmg = DAMAGE_MAP[s.damagePrimary] ?? DAMAGE_MAP.minor_dents;
   const body = bodyOf(s.model);
-  const photo = s.photos[0] ?? STOCK_PHOTOS[`${s.make} ${s.model}`] ?? null;
+  const photo = s.photos[0] ?? stockPhotoFor(s.lotId, s.make, s.model);
   return {
     id: s.lotId,
     make: s.make,
