@@ -1,4 +1,5 @@
-<img width="1200" height="790" alt="architecture" src="https://github.com/user-attachments/assets/d2d5936e-8785-47e5-b02f-f249986a979e" /># ShitokAI
+<img width="1200" height="790" alt="architecture" src="https://github.com/user-attachments/assets/d2d5936e-8785-47e5-b02f-f249986a979e" />
+# ShitokAI
  
 An AI agent that buys a car at auction for you, in Georgian. It can only spend what you signed for on Solana.
  
