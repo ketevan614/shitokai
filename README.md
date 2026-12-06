@@ -89,11 +89,7 @@ Run each long command in its own terminal. Without devnet or the auction server,
  
 More cases are in [`apps/auction/README.md`](apps/auction/README.md) and [`packages/payments/README.md`](packages/payments/README.md).
  
-## Trade-offs
- 
-- **Hard limits on chain, soft rules off chain.** The program enforces money limits. Preferences like the landed-cost limit live in the agent's rules check, which keeps the program small.
-- **Our own auction.** No real auction offers an agent API. A real one could implement the same REST and MCP contract.
-- **An emulator instead of nothing.** Our TBC client speaks TBC's real API, so switching to a TBC test host needs credentials, not new code.
+
  
 ## Scaling
  
