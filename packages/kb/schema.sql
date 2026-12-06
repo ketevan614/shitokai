@@ -1,4 +1,4 @@
--- AutoBroker knowledge base schema (brief section 9.4).
+-- ShitokAI knowledge base schema (brief section 9.4).
 -- Safe to run more than once: every statement uses "if not exists".
 -- All money is integer tetri (GEL) or integer cents (USD). Never floats.
 
