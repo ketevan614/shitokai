@@ -4,32 +4,26 @@
 for on Solana.**
 
 
-Team **SHITOKAI** · product **AutoBroker AI** · Solana devnet, test tokens only.
-
 ---
 
 ## The problem
 
 Buying a car at a US auction and bringing it to Georgia is hard for three reasons.
 
-| | |
-|---|---|
-| **The price is misleading** | The auction bid is only the start. Auction fee, broker fee, US transport, sea freight, customs and repairs push the final price way up. A cheap old car can turn into a loss at customs: excise is 1.50 ₾ per cm³ for a car under 6 years old and 4.50 ₾ per cm³ from 7 years. |
-| **Bidding is done by hand** | Someone has to watch the lots, judge the damage from photos and place the bid at exactly the right moment. |
-| **Who do you trust with the money?** | You have to trust a broker. And an AI agent can be fooled by a single poisoned listing. |
+1. The price is misleading The auction bid is only the start. Auction fee, broker fee, US transport, sea freight, customs and repairs push the final price way up. A cheap old car can turn into a loss at customs: excise is 1.50 ₾ per cm³ for a car under 6 years old and 4.50 ₾ per cm³ from 7 years.
+2. Bidding is done by hand Someone has to watch the lots, judge the damage from photos and place the bid at exactly the right moment. 
+3. Who do you trust with the money? You have to trust a broker. And an AI agent can be fooled by a single poisoned listing. 
 
-**Our answer:** an agent that does all the math itself, bids itself and cannot go past the limit
-you set.
 
-## How it works: four steps, from request to keys
+## How it works: 
 
-1. **You tell the agent what you need.** "მინდა ჰიბრიდი პრიუსი 40,000 ლარამდე, ჩემთვის სატარებლად."
+1. You tell the agent what you need
    ("I want a hybrid Prius under 40,000 GEL, to drive myself.")
-2. **The agent evaluates the lots.** Photos, damage, the full landed cost in Georgia and the
+2. The agent evaluates the lots. Photos, damage, the full landed cost in Georgia and the
    expected margin, each number with its source.
-3. **Triple protection.** Firewall, rules check and Solana's on-chain limit. Until all three
+3. Triple protection. Firewall, rules check and Solana's on-chain limit. Until all three
    pass, no money is touched.
-4. **Bidding and payment.** The agent bids in the style you chose, wins and pays. Everything is
+4. Bidding and payment. The agent bids in the style you chose, wins and pays. Everything is
    recorded and under your control.
 
 ## What the system is made of
