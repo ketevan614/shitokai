@@ -21,6 +21,7 @@ Buying a car at a US auction and bringing it to Georgia goes wrong in three ways
 4. The agent bids in the style you picked, wins, pays, and records everything.
 
 <img width="1200" height="790" alt="architecture" src="https://github.com/user-attachments/assets/d2d5936e-8785-47e5-b02f-f249986a979e" />
+
 ## The system
  
 
