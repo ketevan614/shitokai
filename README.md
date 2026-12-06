@@ -6,12 +6,11 @@ for on Solana.**
 > "The AI can be fooled. The chain can't." The agent decides what to buy; an on-chain mandate it
 > cannot change decides whether money may move.
 
-Built at the GAIA National AI Hackathon 2026 ("Agentic Payments and AI E-commerce"), Solana Track.
-Sandbox only: Solana devnet, our own test USDC and a TBC Checkout emulator. No real money, cards or production keys.
+
 
 ## The problem
 
-Georgians buy many of their cars damaged at US auctions and ship them through Poti. A buyer has
+Georgians buy many of their cars damaged at US auctions and ship them through sea. A buyer has
 to trust a broker with both the money and the judgement: what a car really costs once it is
 shipped, cleared through customs and repaired, and how high to bid. Brokers can overbid, and an
 AI broker can be talked into it by a malicious listing.
