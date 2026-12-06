@@ -3,7 +3,7 @@
  
 An AI agent that buys a car at auction for you, in Georgian. It can only spend what you signed for on Solana.
  
-> The AI can be fooled. The chain can't.
+
  
 ## Why we built it
  
