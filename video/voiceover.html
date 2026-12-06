@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="ka"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShitokAI: voiceover</title>
+<style>
+:root { color-scheme: dark; }
+body { margin: 0; background: #0A0A0C; color: #F2F2F3; font: 18px/1.5 "Segoe UI", "Noto Sans Georgian", Sylfaen, sans-serif; }
+main { max-width: 860px; margin: 0 auto; padding: 40px 24px 80px; }
+h1 { font-size: 30px; margin: 0 0 6px; } h1 em { font-style: normal; color: #8fd6b3; }
+.note { color: #9FA0A6; margin: 0 0 30px; }
+section { background: #141418; border: 1px solid #22232A; border-radius: 16px; padding: 22px 26px; margin-bottom: 16px; }
+header { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+header b { width: 38px; height: 38px; flex: none; border-radius: 11px; background: #F2F2F3; color: #0A0A0C; display: grid; place-items: center; font-size: 18px; }
+h2 { font-size: 19px; margin: 0; flex: 1; }
+header span { color: #9FA0A6; font: 14px Consolas, monospace; white-space: nowrap; }
+p { margin: 0; font-size: 25px; line-height: 1.55; }
+.intro p { font-size: 18px; color: #9FA0A6; }
+</style></head><body><main>
+<h1>Shitok<em>AI</em>: რა უნდა თქვა</h1>
+<p class="note">10 ნაწილი. თითოს ზემოთ წერია, ვიდეოს რომელ წამზე იწყება და რამდენი წამი აქვს. სულ 1:55.</p>
+<section class="intro"><header><b>0</b><h2>გუნდის ვიდეო</h2><span>0:00 · 12.6 წმ</span></header><p>აქ არაფერს ამბობ: ვიდეოს თავისი ხმა აქვს. ეს ნაწილი გამოტოვე.</p></section>
+<section><header><b>1</b><h2>პრობლემა</h2><span>0:12.9 · 13.2 წმ · 32 სიტყვა</span></header><p>აუქციონზე კარგი მანქანის მოგება ძალიან ძნელია. სულ უნდა უყურო, უნდა იცოდე რეალურად რა დაგიჯდება, და უნდა იცოდე როგორ დადო ბიდი. თანაც, ბევრი ქართველისთვის ასეთ აპლიკაციებში გარკვევა, მით უმეტეს ინგლისურად, დიდი თავის ტკივილია.</p></section><section><header><b>2</b><h2>გადაწყვეტა და დემო</h2><span>0:26.4 · 15.2 წმ · 35 სიტყვა</span></header><p>ამ პრობლემის გადასაჭრელად გავაკეთეთ ShitokAI. შენ აყენებ მაქსიმალურ მანდატს და აგენტს ეუბნები რა გინდა და რა არ გინდა. ამ ჩარჩოებში ის ავტონომიურად მოქმედებს: ყველა ლოტს აფასებს და მათემატიკურად საუკეთესო ტაქტიკით ცდილობს, ყველაზე კარგი გარიგება მოიგოს.</p></section><section><header><b>3</b><h2>Knowledge base</h2><span>0:41.9 · 12.7 წმ · 34 სიტყვა</span></header><p>როგორ მუშაობს: აგენტს აქვს ცოდნის ბაზა ქართულ სამანქანო ბაზარზე და ყველა ფასზე, რაც მანქანის ჩამოყვანას და შეკეთებას სჭირდება. ბაზა თვითონ ახლდება: ყოველ დღე pipeline ეშვება რომელიც ბევრი შესაძლო წყაროდან ახალ ფასებსა და ინფორმაციას აგროვებს.</p></section><section><header><b>4</b><h2>Retrieval</h2><span>0:54.9 · 7.7 წმ · 15 სიტყვა</span></header><p>ძებნისთვის hybrid search გვაქვს: ვექტორული და ტექსტური ძებნა ერთად, შედეგებს კი Reciprocal Rank Fusion აერთიანებს.</p></section><section><header><b>5</b><h2>Ranking engine</h2><span>1:02.9 · 12.2 წმ · 28 სიტყვა</span></header><p>შემდეგ მოდის ranking engine. ჩვენი ალგორითმი თითო ლოტზე ითვლის მოგების ალბათობას გამრავლებულს მარჟაზე, რისკის გამოკლებით. მერე ვხსნით ოპტიმიზაციის ამოცანას: რომელი კომბინაცია იძლევა მაქსიმუმს ისე, რომ ბიუჯეტი არ დაირღვეს.</p></section><section><header><b>6</b><h2>უსაფრთხოება</h2><span>1:15.4 · 11.7 წმ · 27 სიტყვა</span></header><p>გვაქვს უსაფრთხოების ხუთი ფენა. გამყიდველის ტექსტი აგენტამდე ვერ აღწევს. ფულთან დეტერმინისტული კოდი მუშაობს, არა მოდელი. ლიმიტს კი Solana-ზე სმარტ კონტრაქტი იცავს. ორას სიმულაციაში წესი ერთხელაც არ დარღვეულა.</p></section><section><header><b>7</b><h2>MCP სერვერი</h2><span>1:27.4 · 6.2 წმ · 13 სიტყვა</span></header><p>აუქციონთან აგენტი ჩვენი MCP სერვერით ლაპარაკობს. თორმეტი tool გვაქვს: ძებნა, ბიდი, გადახდა, დავა.</p></section><section><header><b>8</b><h2>ხასიათები</h2><span>1:33.9 · 8.2 წმ · 18 სიტყვა</span></header><p>გამოვიკვლიეთ აუქციონების ცნობილი ტაქტიკები: sniping, jump bidding, bid shading, და თითოეული ცალკე აგენტის ხასიათად და მოქმედების მეთოდად ვაქციეთ.</p></section><section><header><b>9</b><h2>ტექნოლოგიები</h2><span>1:42.4 · 7.2 წმ · 14 სიტყვა</span></header><p>აგენტი Python-ზე და Claude-ზეა, ბაზა Postgres და pgvector, აუქციონი TypeScript-ზე, მანდატი Solana-ზე, ინტერფეისი React-ზე.</p></section><section><header><b>10</b><h2>დასასრული</h2><span>1:49.9 · 5.2 წმ · 12 სიტყვა</span></header><p>სწორედ ესაა ShitokAI: აგენტური აპლიკაცია, რომელიც წარმოუდგენლად რთულ საქმეს რამდენიმე კლიკში აგვარებს.</p></section>
+</main></body></html>

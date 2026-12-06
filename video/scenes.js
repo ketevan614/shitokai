@@ -23,10 +23,10 @@
   const SC = {};
 
   // ---------------------------------------------------------------- problem
-  const PAINS = [["👁", "მუდმივი მონიტორინგი", "ლოტი წამებში იხურება. ეკრანს ვერ მოშორდები: დღეც, ღამეც.", "var(--blue)", "24/7"],
-    ["🧠", "ცოდნა", "საკომისიო, ტრანსპორტი, განბაჟება, რემონტი: რეალური ფასის გარეშე კარგ გარიგებას ვერ იცნობ.", "var(--amber)", "$5,200 → ? ₾"],
+  const PAINS = [["👁", "მუდმივი მონიტორინგი", "ეკრანს ვერ მოშორდები, ვერც დღე, ვერც ღამე.", "var(--blue)", "24/7"],
+    ["🧠", "ცოდნა", "საკომისიო, ტრანსპორტი, განბაჟება, რემონტი: რეალური ფასის ცოდნის გარეშე კარგ გარიგებას ვერ მიაღწევ.", "var(--amber)", "$5,200 → ? ₾"],
     ["♟", "ტაქტიკა", "როდის დადო, რამდენით, როდის გაჩერდე. გამოცდილი ბიდერები ამით იგებენ.", "var(--red)", "sniping · jump · shading"],
-    ["🌐", "ენა და სირთულე", "პლატფორმები ინგლისურია და რთული. ბევრისთვის გარკვევაც კი თავის ტკივილია.", "var(--violet)", "EN → ქართულად"]];
+    ["🌐", "ენა და სირთულე", "პლატფორმები ინგლისურია და რთული. მათში გარკვევაც კი თავის ტკივილია.", "var(--violet)", "EN → ქართულად"]];
   SC.problem = {
     glow: "#7C9CC2",
     html: `${head("პრობლემა", "აუქციონზე კარგი მანქანის<br>მოგება <em>ძნელია</em>")}
@@ -60,18 +60,18 @@
   const CANDS = [["2022 Toyota Prius", "minor dents · 41k km", "27,291 ₾", "+5,392 ₾"], ["2021 Toyota Camry", "rear end · 58k km", "31,480 ₾", "+6,911 ₾"], ["2021 Toyota Prius", "rear end · 78k km", "25,940 ₾", "+4,308 ₾"], ["2020 Toyota Camry", "front end · 66k km", "29,870 ₾", "+3,950 ₾"], ["2021 Toyota Corolla", "side · 49k km", "24,310 ₾", "+3,120 ₾"]];
   SC.demo = {
     glow: "#78B894",
-    html: `${head("გადაწყვეტა · დემო", "შენ აყენებ ლიმიტს.<br><em>ShitokAI</em> იგებს მანქანას.", "24/7 აკვირდება · რეალურ ფასს ითვლის · ტაქტიკით ბიდავს")}
+    html: `${head("გადაწყვეტა · დემო", "შენ აყენებ ლიმიტს.<br><em>ShitokAI</em> გიგებს მანქანას.", "24/7 აკვირდება · რეალურ ფასს ითვლის · ტაქტიკით ბიდავს")}
       <div class="body">
         <div class="row" id="d-steps" style="gap:12px;justify-content:center">${STEPS.map((s, i) => `<span class="chip stp"><b class="mono" style="font-size:24px">${i + 1}</b>${s}</span>`).join("")}</div>
         <div class="phone" id="d-phone"><div class="notch"></div><div class="screen">
           <div class="ph-top"><span style="font-weight:700">ShitokAI</span><span class="ph-badge" id="d-badge">სნაიპერი</span></div>
           <div class="pane" id="d-a">
             <div class="bub me" id="d-me"></div>
-            <div class="bub ai" id="d-ai"><div style="font-weight:650">ვიპოვე 5 კანდიდატი.</div><div style="margin-top:8px">საუკეთესო: <b>2022 Toyota Prius</b></div>
+            <div class="bub ai" id="d-ai"><div style="font-weight:650">5 შესაფერისი ლოტი ვიპოვე.</div><div style="margin-top:8px">საუკეთესო: <b>2022 Toyota Prius</b></div>
               <div class="kv"><span>სრული ღირებულება</span><b>27,291 ₾</b></div><div class="kv"><span>მოსალოდნელი მოგება</span><b class="green">+5,392 ₾</b></div>
               <div class="kv"><span>გამორიცხული</span><b class="red">flood · 2 ლოტი</b></div></div>
-            <div class="bub me" id="d-me2" style="min-height:0;margin-top:22px">ჰიბრიდი მირჩევნია, მაგრამ აუცილებელი არაა.</div>
-            <div class="bub ai" id="d-ai2">გასაგებია: ჰიბრიდს უპირატესობა აქვს, flood გამორიცხულია.</div>
+            <div class="bub me" id="d-me2" style="min-height:0;margin-top:22px">ჰიბრიდი მირჩევნია, მაგრამ აუცილებელი არ არის.</div>
+            <div class="bub ai" id="d-ai2">გასაგებია, ჰიბრიდებს უპირატესობას მივანიჭებ, წყალში ნამყოფებს კი გამოვრიცხავ.</div>
             <div class="inp">მისწერე აგენტს…<b>↑</b></div>
           </div>
           <div class="pane" id="d-b">
@@ -149,7 +149,7 @@
     ["Corolla 2019 · petrol", "97k km", "29,800 ₾", "updated"], ["Elantra 2022 · petrol", "34k km", "36,400 ₾", "new"]];
   SC.kb = {
     glow: "#78B894",
-    html: `${head("როგორ მუშაობს · 01 Knowledge base", "ბაზა, რომელიც<br><em>თავის თავს ავსებს</em>", "ყოველ დღე, 10:00-ზე, ადამიანის გარეშე")}
+    html: `${head("როგორ მუშაობს · 01 Knowledge base", "ბაზა, რომელიც<br><em>თვითონ ივსება</em>", "ყოველ დღე, 10:00-ზე, ადამიანის ჩარევის გარეშე")}
       <div class="body">
         ${[["⏱", "cron · ყოველ დღე 10:00", "pipeline თვითონ ეშვება"], ["🌐", "შეგროვება", "myauto.ge · myparts.ge · 1 მოთხოვნა / 2 წმ"],
           ["📦", "snapshot", "ნედლი მონაცემი თარიღით · მხოლოდ საჭირო ველები"], ["🗄", "upsert → Postgres", "ახალი ემატება · შეცვლილი ფასი ახლდება"]]
@@ -159,7 +159,7 @@
           ${ROWS.map(([a, b, c, t]) => `<div class="tr" data-t="${t}"><span>${a}</span><span class="muted">${b}</span><span>${c}</span><span class="tag"></span></div>`).join("")}
         </div>
         <div class="row" id="k-chips" style="gap:14px;margin-top:26px;justify-content:center;flex-wrap:wrap">
-          <span class="chip t"><span class="dot"></span>20 მოდელი</span><span class="chip">პერსონალური მონაცემი: 0</span><span class="chip a">3 უარი → გაჩერება + log</span>
+          <span class="chip t"><span class="dot"></span>20 მოდელი</span><span class="chip">პერსონალურ მონაცემებს არ ვაგროვებთ</span><span class="chip a">3 უარის შემდეგ ჩერდება</span>
         </div>
       </div>`,
     init(root) {
@@ -205,7 +205,7 @@
           ${[["A", 0.03252], ["B", 0.03227], ["C", 0.03175]].map(([k, s], i) => `<div class="doc" style="justify-content:space-between"><span class="row" style="gap:14px"><i>#${i + 1}</i><span class="sw" style="background:${DOCS[k][0]}"></span>${DOCS[k][1]}</span><span class="row" style="gap:14px"><span class="bar" data-w="${200 - i * 46}" style="width:0"></span><span class="muted">${s.toFixed(4)}</span></span></div>`).join("")}
         </div>
         <div class="card" id="r-x" style="margin-top:24px;padding:24px 28px">
-          <div class="row" style="justify-content:space-between"><div style="font-size:33px;font-weight:650">ფულის ციფრები: <span class="amber">exact SQL</span>, არა ძებნა</div></div>
+          <div class="row" style="justify-content:space-between"><div style="font-size:33px;font-weight:650">ფასებს <span class="amber">exact SQL</span> ითვლის, არა ძებნა</div></div>
           <div style="position:relative;height:54px;margin-top:18px"><div style="position:absolute;left:0;right:0;top:26px;height:4px;background:var(--line);border-radius:2px"></div>
             <div id="r-box" style="position:absolute;left:22%;width:46%;top:12px;height:32px;border-radius:8px;background:rgba(255,180,84,.2);border:1.5px solid var(--amber);transform-origin:0 50%"></div>
             ${[["22%", "P25"], ["43%", "P50"], ["68%", "P75"]].map(([x, l]) => `<span class="mono amber qt" style="position:absolute;left:${x};top:-14px;font-size:22px;transform:translateX(-50%)">${l}</span>`).join("")}</div>
@@ -293,7 +293,7 @@
   };
 
   // ---------------------------------------------------------------- 5. safety layers
-  const LAYERS = [["Firewall", "გამყიდველის ტექსტი = მონაცემი · იზოლირებული მოდელი"], ["Typed fields", "მოდელი ველებს ავსებს · ფულს კოდი ითვლის"],
+  const LAYERS = [["Firewall", "გამყიდველის ტექსტს იზოლირებული მოდელი ამოწმებს"], ["Typed fields", "მოდელი მხოლოდ ველებს ავსებს, ფულს კოდი ითვლის"],
     ["Policy check", "კოდი წყვეტს: allow · ask user · deny"], ["Solana მანდატი", "ლიმიტს სმარტ კონტრაქტი იცავს"], ["Audit hash chain", "ყველა გადაწყვეტილება ჯაჭვშია ჩაწერილი"]];
   SC.safety = {
     glow: "#D47B6D",
@@ -377,11 +377,11 @@
   };
 
   // ---------------------------------------------------------------- 7. bidder personas
-  const PERS = [["sniper", "სნაიპერი", "Late bidding (sniping)", "ბოლო წამებში დებს, პასუხის დრო აღარ რჩება", "M8 112H206L220 34H282", "#2a8f8f"],
-    ["proxy", "დისციპლინირებული", "Incremental proxy bidding", "მინიმალური ბიჯით, საკუთარ ლიმიტამდე", "M8 112h42v-15h42v-15h42v-15h42v-15h42v-15h64", "#7c9cff"],
+  const PERS = [["sniper", "სნაიპერი", "Late bidding (sniping)", "ბოლო წამებში დებს, რომ პასუხი ვერ მოასწრონ", "M8 112H206L220 34H282", "#2a8f8f"],
+    ["proxy", "დისციპლინირებული", "Incremental proxy bidding", "მინიმალური ბიჯით მიდის საკუთარ ლიმიტამდე", "M8 112h42v-15h42v-15h42v-15h42v-15h42v-15h64", "#7c9cff"],
     ["aggressive", "აგრესიული", "Jump bidding", "დიდი ნახტომით სუსტებს თამაშიდან აგდებს", "M8 112h22v-44h56v-30h64v-7h60v-7h64", "#e8623a"],
     ["conservative", "ფრთხილი", "Bid shading", "ზღვრის 80%-ზე ჩერდება, მეტს არ რისკავს", "M8 112h46v-14h46v-14h46v-14h46v-13h82", "#58a86b"],
-    ["strategist", "სტრატეგი", "One jump, then patience", "ერთი ძლიერი სვლა, მერე მშვიდი ლოდინი", "M8 112h104v-50h54v-9h54v-9h58", "#b592ff"]];
+    ["strategist", "სტრატეგი", "One jump, then patience", "ერთ ძლიერ სვლას აკეთებს, მერე მშვიდად ელოდება", "M8 112h104v-50h54v-9h54v-9h58", "#b592ff"]];
   SC.personas = {
     glow: "#D9B46E",
     html: `${head("06 · Bidder personas", "5 ხასიათი =<br><em>5 ცნობილი ტაქტიკა</em>")}
